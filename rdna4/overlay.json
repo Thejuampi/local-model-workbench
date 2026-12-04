@@ -1,0 +1,121 @@
+{
+  "upstream": "https://github.com/SaloQT/rdna4-amd-infer",
+  "revision": "90c7d2193cfe75249b1122ec4044403330ae15e0",
+  "files": [
+    {
+      "path": "engine/src/chat.c",
+      "before_sha256": "0faba71ad0711d0f02721dba9bde31f2220b723a5d5829f9bdc62f9dfec848c3",
+      "after_sha256": "75c788eb288b71d1a0731c0a1027063f434b94a8e63bf6527ec948cd39bce60b",
+      "hunks": [
+        {
+          "line": 1131,
+          "delete": 1,
+          "insert": "  jval *v = json_parse_model_tool(s, n, err, sizeof err);\n"
+        }
+      ]
+    },
+    {
+      "path": "engine/src/json.c",
+      "before_sha256": "54606b293564d21b8305eae470f56b7cd2cd6c4279e96ad5937f93e44aa275bf",
+      "after_sha256": "dbf6389d0da9f6e9993c74522dec810eec5688cd121d39440c9335360d6b3682",
+      "hunks": [
+        {
+          "line": 102,
+          "delete": 0,
+          "insert": "  int model_tool;\n"
+        },
+        {
+          "line": 146,
+          "delete": 0,
+          "insert": "const char *json_model_whitespace_escape(char c) {\n  switch (c) {\n  case '\\t': return \"\\\\t\";\n  case '\\n': return \"\\\\n\";\n  case '\\r': return \"\\\\r\";\n  default: return NULL;\n  }\n}\n\n"
+        },
+        {
+          "line": 152,
+          "delete": 1,
+          "insert": "    if ((unsigned char)c < 0x20 && !(p->model_tool && json_model_whitespace_escape(c))) {\n      sb_free(&b);\n      fail(p, \"control character in a string\");\n      return NULL;\n    }\n"
+        },
+        {
+          "line": 244,
+          "delete": 1,
+          "insert": "static jval *parse_json(const char *s, size_t n, char *err, size_t errn, int model_tool) {\n"
+        },
+        {
+          "line": 246,
+          "delete": 1,
+          "insert": "  jp p = {s, s + n, err, errn, 0, model_tool};\n"
+        },
+        {
+          "line": 252,
+          "delete": 0,
+          "insert": "}\n\njval *json_parse(const char *s, size_t n, char *err, size_t errn) {\n  return parse_json(s, n, err, errn, 0);\n}\n\njval *json_parse_model_tool(const char *s, size_t n, char *err, size_t errn) {\n  return parse_json(s, n, err, errn, 1);\n"
+        }
+      ]
+    },
+    {
+      "path": "engine/src/json.h",
+      "before_sha256": "6bb5268121790c3fd88aac67cc29ab1c374bd34f6b4ea5e71e5410c7529be1e2",
+      "after_sha256": "79853e037213bda78d81548b2d962d2257a2e669ea78eaedebf6a1233c478e56",
+      "hunks": [
+        {
+          "line": 21,
+          "delete": 0,
+          "insert": "/* Model tool output can contain literal tabs and line breaks in strings. */\njval *json_parse_model_tool(const char *s, size_t n, char *err, size_t errn);\nconst char *json_model_whitespace_escape(char c);\n"
+        }
+      ]
+    },
+    {
+      "path": "engine/src/model.c",
+      "before_sha256": "54495e0512159d0dd288d22fb6a6bfecd9b260159f9281853dafec5b831e56f4",
+      "after_sha256": "458fd23a583ca76184bf8e123da7ece53d9e81f347495dd0c22d894640033b77",
+      "hunks": [
+        {
+          "line": 985,
+          "delete": 0,
+          "insert": "static void ink_loop_queries(model *m, gguf_file *g) {\n  const uint32_t layers = m->loop_end - m->loop_start;\n  const uint32_t dim = m->dim;\n  const uint32_t elems = 2u * layers * dim;\n  if (has_tensor2(g, \"loop_res_query.weight\", \"loop_msg_query.weight\")) {\n    load_vec_alias(&m->loop_res_q, g, \"loop_res_query.weight\", \"loop_msg_query.weight\", elems, 0);\n    load_vec_alias(&m->loop_kv_res_q, g, \"loop_kv_res_query.weight\", \"loop_kv_msg_query.weight\", elems, 0);\n    return;\n  }\n\n  /* Mainline GGUF stores Q, K, V, FFN queries together per physical layer.\n   * The execution plan reads paired Q/FFN and K/V rows in two buffers. */\n  m->loop_res_q = (vec){.n = elems, .f = ie_alloc((size_t)elems * sizeof(float))};\n  m->loop_kv_res_q = (vec){.n = elems, .f = ie_alloc((size_t)elems * sizeof(float))};\n  float *rows = ie_alloc((size_t)4 * dim * sizeof(float));\n  const size_t row_bytes = (size_t)dim * sizeof(float);\n  for (uint32_t layer = 0; layer < layers; ++layer) {\n    char name[80];\n    snprintf(name, sizeof(name), \"blk.%u.loop_msg_query.weight\", m->loop_start + layer);\n    const gguf_tensor *tensor = need_tensor(g, name);\n    if (tensor->ne[0] != dim || tensor->ne[1] != 4 || tensor->ne[2] != 1 || tensor->ne[3] != 1)\n      ie_die(\"tensor %s: expected %u by 4 loop-query elements\", name, dim);\n    dequant(tensor, 0, 4u * dim, rows);\n    memcpy(m->loop_res_q.f + 2u * layer * dim, rows, row_bytes);\n    memcpy(m->loop_res_q.f + (2u * layer + 1u) * dim, rows + 3u * dim, row_bytes);\n    memcpy(m->loop_kv_res_q.f + 2u * layer * dim, rows + dim, 2u * row_bytes);\n  }\n  free(rows);\n}\n\n"
+        },
+        {
+          "line": 1301,
+          "delete": 3,
+          "insert": "    m->loop_start = opt_u32(g, arch, \"loop.core_start\", opt_u32(g, arch, \"loop.start\", 0));\n    m->loop_end = opt_u32(g, arch, \"loop.core_end\", opt_u32(g, arch, \"loop.end\", 0));\n    m->n_loops = opt_u32(g, arch, \"num_loops\", opt_u32(g, arch, \"loop.count\", 1));\n"
+        },
+        {
+          "line": 1325,
+          "delete": 0,
+          "insert": "    if (m->n_loops > 1u && (m->loop_start >= m->loop_end || m->loop_end > n_phys))\n      ie_die(\"inkling2: invalid loop core [%u, %u) for %u physical layers\", m->loop_start, m->loop_end, n_phys);\n"
+        },
+        {
+          "line": 1331,
+          "delete": 0,
+          "insert": "    fprintf(stderr, \"inkling2: %u physical layers, %u visits, %u passes through [%u, %u)\\n\",\n            n_phys, visits, m->n_loops, m->loop_start, m->loop_end);\n"
+        },
+        {
+          "line": 1398,
+          "delete": 5,
+          "insert": "    if (m->n_loops > 1u) ink_loop_queries(m, g);\n"
+        }
+      ]
+    },
+    {
+      "path": "engine/src/serve.c",
+      "before_sha256": "14a500ba6cbccf27587f68bf84408f0d8f7649419784007f0199088837d51ddc",
+      "after_sha256": "ae984de8a1de38ea060ced655baa6731b70b6da900895227be65a8874db82b83",
+      "hunks": [
+        {
+          "line": 643,
+          "delete": 0,
+          "insert": "  sbuf encoded = {0};\n  size_t raw_start = from;\n"
+        },
+        {
+          "line": 650,
+          "delete": 0,
+          "insert": "      else if ((unsigned char)c < 0x20) {\n        const char *escape = json_model_whitespace_escape(c);\n        if (escape) {\n          sb_add(&encoded, s + raw_start, pos - raw_start);\n          sb_add(&encoded, escape, 2);\n          raw_start = pos + 1;\n        }\n      }\n"
+        },
+        {
+          "line": 659,
+          "delete": 1,
+          "insert": "  if (encoded.p) {\n    sb_add(&encoded, s + raw_start, pos - raw_start);\n    tcs_piece(j, k, encoded.p, encoded.n);\n    sb_free(&encoded);\n  } else {\n    tcs_piece(j, k, s + from, pos - from);\n  }\n"
+        }
+      ]
+    }
+  ]
+}

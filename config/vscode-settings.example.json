@@ -1,0 +1,16 @@
+{
+  "chat.agentHost.copilot.modelCapabilityOverrides": {
+    "customendpoint/Local llama.cpp (compact tools)/inkling-2-mini": {
+      "promptOverrideFile": "C:/Users/YOUR_USER/AppData/Roaming/Code/User/inkling-compact-prompt.yaml"
+    },
+    "customendpoint/Local llama.cpp (compact tools)/inkling-2-mini-200k": {
+      "promptOverrideFile": "C:/Users/YOUR_USER/AppData/Roaming/Code/User/inkling-compact-prompt.yaml"
+    },
+    "customendpoint/Local llama.cpp (compact tools)/inkling-2-mini-128k": {
+      "promptOverrideFile": "C:/Users/YOUR_USER/AppData/Roaming/Code/User/inkling-compact-prompt.yaml"
+    },
+    "customendpoint/Local llama.cpp (compact tools)/inkling-2-mini-74k": {
+      "promptOverrideFile": "C:/Users/YOUR_USER/AppData/Roaming/Code/User/inkling-compact-prompt.yaml"
+    }
+  }
+}

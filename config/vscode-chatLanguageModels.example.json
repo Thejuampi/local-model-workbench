@@ -1,0 +1,114 @@
+[
+  {
+    "name": "Local llama.cpp (compact tools)",
+    "vendor": "customendpoint",
+    "apiType": "chat-completions",
+    "apiKey": "REPLACE_WITH_YOUR_LOCAL_RELAY_KEY",
+    "models": [
+      {
+        "id": "inkling-2-mini",
+        "name": "Inkling 2 Mini · 256K",
+        "url": "http://127.0.0.1:8091/v1/chat/completions",
+        "requestHeaders": {
+          "X-Inkling-Key": "REPLACE_WITH_YOUR_LOCAL_RELAY_KEY"
+        },
+        "toolCalling": true,
+        "thinking": true,
+        "vision": false,
+        "supportsReasoningEffort": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "reasoningEffortFormat": "chat-completions",
+        "maxInputTokens": 237568,
+        "maxOutputTokens": 24576,
+        "streaming": true,
+        "modelOptions": {
+          "temperature": 1,
+          "top_p": 1,
+          "top_k": 0,
+          "min_p": 0
+        }
+      },
+      {
+        "id": "inkling-2-mini-200k",
+        "name": "Inkling 2 Mini · 200K",
+        "url": "http://127.0.0.1:8091/v1/chat/completions",
+        "requestHeaders": {
+          "X-Inkling-Key": "REPLACE_WITH_YOUR_LOCAL_RELAY_KEY"
+        },
+        "toolCalling": true,
+        "thinking": true,
+        "vision": false,
+        "supportsReasoningEffort": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "reasoningEffortFormat": "chat-completions",
+        "maxInputTokens": 180224,
+        "maxOutputTokens": 24576,
+        "streaming": true,
+        "modelOptions": {
+          "temperature": 1,
+          "top_p": 1,
+          "top_k": 0,
+          "min_p": 0
+        }
+      },
+      {
+        "id": "inkling-2-mini-128k",
+        "name": "Inkling 2 Mini · 128K",
+        "url": "http://127.0.0.1:8091/v1/chat/completions",
+        "requestHeaders": {
+          "X-Inkling-Key": "REPLACE_WITH_YOUR_LOCAL_RELAY_KEY"
+        },
+        "toolCalling": true,
+        "thinking": true,
+        "vision": false,
+        "supportsReasoningEffort": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "reasoningEffortFormat": "chat-completions",
+        "maxInputTokens": 106496,
+        "maxOutputTokens": 24576,
+        "streaming": true,
+        "modelOptions": {
+          "temperature": 1,
+          "top_p": 1,
+          "top_k": 0,
+          "min_p": 0
+        }
+      },
+      {
+        "id": "inkling-2-mini-74k",
+        "name": "Inkling 2 Mini · 74K",
+        "url": "http://127.0.0.1:8091/v1/chat/completions",
+        "requestHeaders": {
+          "X-Inkling-Key": "REPLACE_WITH_YOUR_LOCAL_RELAY_KEY"
+        },
+        "toolCalling": true,
+        "thinking": true,
+        "vision": false,
+        "supportsReasoningEffort": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "reasoningEffortFormat": "chat-completions",
+        "maxInputTokens": 49152,
+        "maxOutputTokens": 24576,
+        "streaming": true,
+        "modelOptions": {
+          "temperature": 1,
+          "top_p": 1,
+          "top_k": 0,
+          "min_p": 0
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "^powershell$",
+        "powershell": "python -B \"C:/path/to/local-model-workbench/scripts/inkling-native-edits.py\"",
+        "timeoutSec": 5
+      }
+    ]
+  }
+}

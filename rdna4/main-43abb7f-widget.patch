@@ -1,0 +1,657 @@
+diff --git a/engine/build-win.sh b/engine/build-win.sh
+--- a/engine/build-win.sh
++++ b/engine/build-win.sh
+@@ -157,7 +157,7 @@
+ # -static: -lpthread would otherwise import libwinpthread-1.dll from the
+ # MinGW bin directory, which is on PATH for this script but not in the shell
+ # the server is started from (the exe then dies with 0xC0000135).
+-until "$CC_WIN" $HOST_CFLAGS -o "$B/ie-serve.exe" $SERVE_SRC -lm -lws2_32 -lpthread -lole32 -lwindowscodecs -luuid -static; do
++until "$CC_WIN" $HOST_CFLAGS -g1 -o "$B/ie-serve.exe" $SERVE_SRC -lm -lws2_32 -lpthread -lole32 -lwindowscodecs -luuid -static; do
+   n=$((n + 1))
+   if [ $n -ge 12 ]; then
+     echo "build-win.sh: $B/ie-serve.exe stayed busy for 60 s; stop the running server" >&2
+@@ -230,7 +230,7 @@
+
+ echo "== disk prompt cache: which checkpoints go to disk, and when; the files, the RAM tier, eviction (CPU)"
+ "$GCC" $HOST_CFLAGS -o "$B/dcache_policy_check.exe" tools/dcache_policy_check.c src/common.c src/gguf.c src/model.c src/plan.c src/cpu.c src/hip.c src/gen.c prof/sm_profiler.c -lm
+-"$GCC" $HOST_CFLAGS -o "$B/dcache_io_check.exe" tools/dcache_io_check.c src/common.c src/gguf.c src/model.c src/plan.c prof/sm_profiler.c -lm -lpthread
++"$GCC" $HOST_CFLAGS -o "$B/dcache_io_check.exe" tools/dcache_io_check.c src/common.c src/gguf.c src/model.c src/plan.c src/hip.c prof/sm_profiler.c -lm -lpthread
+ mkdir -p "$B/dc-test"
+ for m in tiny-qwen2 tiny-llama-k; do "$(w "$ROOT/$B/dcache_policy_check.exe")" "$B/$m.gguf" "$B/dc-test"; done
+ "$(w "$ROOT/$B/dcache_io_check.exe")" "$B/dc-test"
+diff --git a/engine/src/backend.h b/engine/src/backend.h
+--- a/engine/src/backend.h
++++ b/engine/src/backend.h
+@@ -129,6 +129,7 @@
+ void gpu_vis_h2d_async(void *dst, const void *src, size_t bytes, void *st);
+ void gpu_vis_d2h_async(void *dst, const void *src, size_t bytes, void *st);
+ void gpu_vis_event_record(void *ev, void *st);
++int gpu_vis_event_ready(void *ev);
+ void gpu_vis_event_sync(void *ev);
+ void gpu_vis_stream_wait(void *st, void *ev);
+ void gpu_vis_stream_sync(void *st);
+diff --git a/engine/src/chat.c b/engine/src/chat.c
+--- a/engine/src/chat.c
++++ b/engine/src/chat.c
+@@ -1129,7 +1129,7 @@
+  * function name and serialized JSON arguments string. Returns 1 on success, 0 on error. */
+ int chat_parse_inkling2_tool(const char *s, size_t n, sbuf *name_out, sbuf *args_out) {
+   char err[64];
+-  jval *v = json_parse(s, n, err, sizeof err);
++  jval *v = json_parse_model_tool(s, n, err, sizeof err);
+   if (!v || v->t != J_OBJ) { json_free(v); return 0; }
+   const jval *nm = json_get(v, "name");
+   if (!nm || nm->t != J_STR || !nm->slen) { json_free(v); return 0; }
+diff --git a/engine/src/common.c b/engine/src/common.c
+--- a/engine/src/common.c
++++ b/engine/src/common.c
+@@ -2,6 +2,8 @@
+
+ #include <stdarg.h>
+ #include <string.h>
++
++#include "gpu_failure_dump.inc"
+
+ void ie_die(const char *fmt, ...) {
+   va_list ap;
+@@ -10,6 +12,9 @@
+   vfprintf(stderr, fmt, ap);
+   fprintf(stderr, "\n");
+   va_end(ap);
++#ifdef _WIN32
++  if (strncmp(fmt, "HIP error ", 10) == 0) { fflush(stderr); capture_gpu_failure(); }
++#endif
+   exit(1);
+ }
+
+diff --git a/engine/src/gen.c b/engine/src/gen.c
+--- a/engine/src/gen.c
++++ b/engine/src/gen.c
+@@ -2750,8 +2750,47 @@
+  * or on non-final chunks, passes out = NULL so output.weight + D2H sync are
+  * skipped, and runs MTP catch-up via sec = 4 (async KV-only). Returns the
+  * greedy token after the last one when need_last != 0; *hrow: row T - 1. */
++typedef struct {
++  const gen_params *params;
++  void *event;
++  uint32_t total, cached, reported, pending;
++  double start_ms, next_cpu_ms;
++} prefill_progress;
++
++static void emit_prefill(prefill_progress *progress, uint32_t loaded, double now) {
++  progress->reported = loaded;
++  progress->params->report_prefill(progress->params->ctx, loaded, progress->total,
++                                   loaded - progress->cached, now - progress->start_ms);
++}
++
++static void report_prefill_batch(prefill_progress *progress, uint32_t submitted) {
++  const gen_params *p = progress->params;
++  if (!p->report_prefill) return;
++  if (!progress->event) {
++    const double now = now_ms();
++    if (now < progress->next_cpu_ms) return;
++    progress->next_cpu_ms = now + 400.0;
++    emit_prefill(progress, submitted, now);
++    return;
++  }
++  if (progress->pending) {
++    if (!gpu_vis_event_ready(progress->event)) {
++      if (submitted - progress->pending < 4096u) return;
++      /* Bound the host lead by waiting on an older marker with newer GPU work already queued. */
++      gpu_vis_event_sync(progress->event);
++    }
++    emit_prefill(progress, progress->pending, now_ms());
++    progress->pending = 0;
++  }
++  if (!progress->pending && submitted - progress->reported >= 2048u && submitted < progress->total) {
++    gpu_vis_event_record(progress->event, NULL);
++    progress->pending = submitted;
++  }
++}
++
+ static uint32_t prefill_range(backend *b, const graph *g, const uint32_t *toks, uint32_t start, uint32_t end, uint32_t chunk,
+-                              int mtp, int need_last, uint32_t *hrow, const gen_img *imgs, uint32_t n_imgs, uint32_t dim) {
++                              int mtp, int need_last, uint32_t *hrow, const gen_img *imgs, uint32_t n_imgs, uint32_t dim,
++                              prefill_progress *progress) {
+   if (chunk > g->T) chunk = g->T;
+   if (chunk < 1u) chunk = 1u;
+   uint32_t *a = need_last ? malloc((size_t)chunk * 4) : NULL, last = 0, T = 1;
+@@ -2783,6 +2822,7 @@
+       b->copy_rows(b, g->mtp_h, 0, g->h_out, T - 1, 1);
+     }
+     b->ext_rows = NULL;
++    if (progress->event) report_prefill_batch(progress, p0 + T);
+   }
+   free(erows);
+   free(a);
+@@ -4567,13 +4607,33 @@
+   return 1;
+ }
+
+-static void dc_queue(dc_job **head, dc_job **tail, char type, uint64_t hash, dc_mem m, uint32_t pos, int pack, int lz4) {
++static int dc_write_one(dcache *d);
++static void dc_nap(void);
++
++/* One engine thread produces images. Count writes in flight as well as queued
++ * writes. A snapshot larger than the budget can proceed once the queue drains. */
++static dc_mem dc_stage_buffer(dcache *d, size_t bytes) {
++  for (;;) {
++    dc_lk(d, 1);
++    const uint64_t queued = d->qbytes;
++    dc_lk(d, 0);
++    if (!queued || (queued <= d->queue_limit && bytes <= d->queue_limit - queued)) return dc_get(d, bytes);
++    if (!dc_write_one(d)) dc_nap();
++  }
++}
++static void dc_queue(gen_ctx *c, char type, uint64_t hash, dc_mem m, uint32_t pos, int pack) {
++  dcache *d = c->dc;
+   dc_job *j = calloc(1, sizeof *j);
+   if (!j) ie_die("disk cache: out of memory");
+-  j->type = type, j->hash = hash, j->img = m, j->pos = pos, j->pack = (uint8_t)pack, j->lz4 = (uint8_t)lz4, j->qb = m.len;
+-  if (*tail) (*tail)->next = j;
+-  else *head = j;
+-  *tail = j;
++  j->type = type, j->hash = hash, j->img = m, j->pos = pos, j->pack = (uint8_t)pack, j->lz4 = d->lz4_on, j->qb = m.len;
++  dc_lk(d, 1);
++  const int wake = !d->qh;
++  if (d->qt) d->qt->next = j;
++  else d->qh = j;
++  d->qt = j;
++  d->qbytes += m.len;
++  dc_lk(d, 0);
++  if (wake && c->disk_kick) c->disk_kick();
+ }
+ /* the header page, the tokens and the zero padding of a file image (the snapshot and rows are written by the caller) */
+ static void dc_fill(char *img, const dc_head *h, const uint32_t *toks, const dc_lay *L) {
+@@ -4629,32 +4689,26 @@
+   dc_ht_insert(d, d->n - 1u);
+   dc_lk(d, 0);
+   /* the copies (the GPU's rows, the snapshot), outside the lock */
+-  dc_job *qh = NULL, *qt = NULL;
+   uint64_t staged = 0;
+   dc_lay Lk, Le;
+   dc_layout(d, 'k', 0, 0, &Lk), dc_layout(d, 'e', pos, 0, &Le);
+   for (uint32_t k = 0; k < nb; k++) {
+     if (!miss[k]) continue;
+-    dc_mem m = dc_get(d, Lk.total);
++    dc_mem m = dc_stage_buffer(d, Lk.total);
+     const dc_head h = {0x4B435049u, DCACHE_VERSION, d->sig, ch[k], (k + 1) * d->block, 0, 0, d->block, d->rowb, d->snapb, 0, 0};
+     dc_fill(m.p, &h, t + (size_t)k * d->block, &Lk);
+     b->kv_io(b, 1, k * d->block, d->block, m.p + Lk.rows_off);
+-    dc_queue(&qh, &qt, 'k', ch[k], m, h.pos, 0, d->lz4_on);
++    dc_queue(c, 'k', ch[k], m, h.pos, 0);
+     staged += m.len;
+   }
+-  dc_mem m = dc_get(d, Le.total);
++  dc_mem m = dc_stage_buffer(d, Le.total);
+   const dc_head h = {0x45435049u, DCACHE_VERSION, d->sig, eh, pos, (uint32_t)c->ck[i].kind, c->ck[i].h, d->block, d->rowb, d->snapb, 0, flags};
+   dc_fill(m.p, &h, t, &Le);
+   b->snap_io(b, c->ck[i].slot, 1, m.p + Le.snap_off, pos);
+   b->kv_io(b, 1, nb * d->block, tail, m.p + Le.rows_off);
+-  dc_queue(&qh, &qt, 'e', eh, m, pos, flags != 0, d->lz4_on);
++  dc_queue(c, 'e', eh, m, pos, flags != 0);
+   staged += m.len;
+   free(ch), free(miss);
+-  dc_lk(d, 1);
+-  if (d->qt) d->qt->next = qh;
+-  else d->qh = qh;
+-  d->qt = qt, d->qbytes += staged;
+-  dc_lk(d, 0);
+   return staged;
+ }
+
+@@ -5348,11 +5402,6 @@
+ }
+ /* queue checkpoint i; the bytes (0: it was on disk already) */
+ static uint64_t dp_stage1(gen_ctx *c, uint32_t i) {
+-  dcache *d = c->dc;
+-  dc_lk(d, 1);
+-  const uint64_t q = d->qbytes;
+-  dc_lk(d, 0);
+-  if (q > d->queue_limit) gen_disk_write(c); /* the writer is behind: help */
+   c->ck[i].disk = 1;
+   return dc_stage(c, i);
+ }
+@@ -5629,6 +5678,7 @@
+   int use = -1;
+   st->cache_hit = -1;
+   const double t0 = now_ms();
++  if (p->report_prefill) p->report_prefill(p->ctx, 0, n_prompt, 0, 0);
+   /* Ephemeral side-request cache immunity (Inkling-2, IE_EPHEMERAL_CACHE=0 off): when a short divergent request
+    * arrives while a long conversation (>= 2048 tokens) is cached, stash ONLY the overwritten global KV prefix
+    * [0 .. stash_n) in host RAM (36 KiB/pos, 0 extra VRAM) and restore it afterward so the long prefix survives. */
+@@ -5731,6 +5781,7 @@
+   }
+   uint32_t first, hrow = 0;
+   if (use >= 0) b->snap(b, 0, c->ck[use].slot, hbuf, c->ck[use].pos);
++  if (p->report_prefill && S) p->report_prefill(p->ctx, S, n_prompt, 0, now_ms() - t0);
+   /* this request writes the positions from S on: the checkpoints past L are of other tokens */
+   uint32_t mk[GEN_CK_MAX], nm = 0;
+   int mkind[GEN_CK_MAX];
+@@ -5761,15 +5812,17 @@
+       if (mkind[k] == GEN_CK_SPLIT && p->sys_end && mk[k] < p->sys_end) dp_learn_add(c, p->sys_end - mk[k]);
+   } else if (!ephem) c->n_ck = 0, c->kv_n = 0, free(c->kv_imgs), c->kv_imgs = NULL, c->kv_n_imgs = 0; /* a run without the cache changes all positions */
+   defer_ck_ctx dck = {c, p->emit, p->ctx, 0u, hbuf, 0};
++  prefill_progress progress = {p, NULL, n_prompt, S, S, 0, t0, now_ms() + 400.0};
+   if (b->run) { /* GPU: chunks */
++    if (p->report_prefill && n_prompt - S > 2048u) progress.event = gpu_vis_event_create();
+     if (!ephem && b->kv_trim) b->kv_trim(b, n_prompt > S ? n_prompt : S);
+     if (b->kv_io && n_prompt) b->kv_io(b, 0, n_prompt, 0, NULL); /* pre-map full prompt KV capacity once across all checkpoint segments */
+     if (!S && mtp) b->copy_rows(b, g->mtp_h, 0, -1, 0, 1); /* h(-1) = 0 */
+-    if (!cache_run) first = prefill_range(b, g, prompt, 0, n_prompt, p->chunk, mtp, 1, &hrow, p->imgs, p->n_imgs, c->m->dim); /* as ie-run */
++    if (!cache_run) first = prefill_range(b, g, prompt, 0, n_prompt, p->chunk, mtp, 1, &hrow, p->imgs, p->n_imgs, c->m->dim, &progress);
+     else { /* up to each checkpoint, then all but the last token, its checkpoint, then the last token */
+       uint32_t from = S;
+       for (uint32_t i = 0; i < nm; i++) {
+-        prefill_range(b, g, prompt, from, mk[i], p->chunk, mtp, 0, &hrow, p->imgs, p->n_imgs, c->m->dim);
++        prefill_range(b, g, prompt, from, mk[i], p->chunk, mtp, 0, &hrow, p->imgs, p->n_imgs, c->m->dim, &progress);
+         ck_save(c, mk[i], mkind[i], hbuf);
+         from = mk[i];
+       }
+@@ -5778,14 +5831,14 @@
+                                   from < n_prompt - 1u && ck_at(c, n_prompt - 1u) < 0;
+       if (defer_prompt_ck) {
+         /* R38 (H42): fold final token into prefill chunk (-8 ms T=1 pass) and defer GEN_CK_PROMPT post-token-1 */
+-        first = prefill_range(b, g, prompt, from, n_prompt, p->chunk, mtp, 2, &hrow, p->imgs, p->n_imgs, c->m->dim);
++        first = prefill_range(b, g, prompt, from, n_prompt, p->chunk, mtp, 2, &hrow, p->imgs, p->n_imgs, c->m->dim, &progress);
+         dck.ck_pos = n_prompt - 1u;
+         dck.ck_hbuf = hbuf;
+         dck.pending = 1;
+       } else {
+-        if (n_prompt - 1 > from) prefill_range(b, g, prompt, from, n_prompt - 1, p->chunk, mtp, 0, &hrow, p->imgs, p->n_imgs, c->m->dim);
++        if (n_prompt - 1 > from) prefill_range(b, g, prompt, from, n_prompt - 1, p->chunk, mtp, 0, &hrow, p->imgs, p->n_imgs, c->m->dim, &progress);
+         if (ck_at(c, n_prompt - 1) < 0) ck_save(c, n_prompt - 1, GEN_CK_PROMPT, hbuf);
+-        first = prefill_range(b, g, prompt, n_prompt - 1, n_prompt, p->chunk, mtp, 1, &hrow, p->imgs, p->n_imgs, c->m->dim);
++        first = prefill_range(b, g, prompt, n_prompt - 1, n_prompt, p->chunk, mtp, 1, &hrow, p->imgs, p->n_imgs, c->m->dim, &progress);
+       }
+     }
+     static int cache_dbg = -1;
+@@ -5824,6 +5877,7 @@
+         ck_save(c, mk[mi], mkind[mi], -1);
+         mi++;
+       }
++      if (p->report_prefill && (pos & 31u) == 31u) report_prefill_batch(&progress, pos + 1u);
+     }
+     if (cache && ck_at(c, n_prompt - 1) < 0) ck_save(c, n_prompt - 1, GEN_CK_PROMPT, -1);
+     const float *er_last = p->n_imgs ? img_row_at(p->imgs, p->n_imgs, c->m->dim, n_prompt - 1) : NULL;
+@@ -5833,6 +5887,8 @@
+     if (sp->temp > 0.0f) first = sample(sp, c->logits, V);
+   }
+   st->prefill_ms = now_ms() - t0;
++  if (progress.event) gpu_vis_event_destroy(progress.event);
++  if (p->report_prefill) p->report_prefill(p->ctx, n_prompt, n_prompt, n_prompt - S, st->prefill_ms);
+
+   if (p->draft) { /* MTP: the same loop as ie-run --draft */
+     /* Emit Token 1 immediately before psam_sync_prompt, ds_set_shortlist, and out[] malloc/memcpy
+diff --git a/engine/src/gen.h b/engine/src/gen.h
+--- a/engine/src/gen.h
++++ b/engine/src/gen.h
+@@ -63,6 +63,7 @@
+ /* Called with new output tokens, in order. Returns nonzero to end the
+  * generation (a stop token, or the client is gone). */
+ typedef int (*gen_emit)(void *ctx, const uint32_t *toks, uint32_t n);
++typedef void (*gen_prefill)(void *ctx, uint32_t loaded, uint32_t total, uint32_t computed, double ms);
+
+ double now_ms(void);
+ /* The number of candidates: top_k, or (top_p < 1) the 1000 largest, or all. */
+@@ -143,6 +144,7 @@
+   const gen_img *imgs; /* optional vision embeddings sorted by pos (NULL / 0: text-only) */
+   uint32_t n_imgs;
+   gen_emit emit;
++  gen_prefill report_prefill; /* optional: prompt positions already available, including reused cache */
+   void *ctx;
+ } gen_params;
+
+diff --git a/engine/src/gpu_failure_dump.inc b/engine/src/gpu_failure_dump.inc
+new file mode 100644
+--- /dev/null
++++ b/engine/src/gpu_failure_dump.inc
+@@ -0,0 +1,40 @@
++#ifdef _WIN32
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <dbghelp.h>
++#include <wchar.h>
++
++/* Diagnostics are explicitly enabled by the supervisor. Write before exit(1)
++   releases the address space, including when HIP reports a prior device reset. */
++static void capture_gpu_failure(void) {
++  const wchar_t *request = _wgetenv(L"IE_DS_DIAG_REPLAY");
++  if (!request || !*request) return;
++  const wchar_t *slash = wcsrchr(request, L'\\');
++  if (!slash) slash = wcsrchr(request, L'/');
++  if (!slash) return;
++  const size_t prefix = (size_t)(slash + 1 - request);
++  const wchar_t name[] = L"engine-full.dmp";
++  wchar_t *path = malloc(prefix * sizeof *path + sizeof name);
++  if (!path) return;
++  memcpy(path, request, prefix * sizeof *path);
++  memcpy(path + prefix, name, sizeof name);
++  HMODULE library = LoadLibraryExW(L"dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++  typedef BOOL (WINAPI *write_dump)(HANDLE,DWORD,HANDLE,MINIDUMP_TYPE,
++      PMINIDUMP_EXCEPTION_INFORMATION,PMINIDUMP_USER_STREAM_INFORMATION,PMINIDUMP_CALLBACK_INFORMATION);
++  write_dump write = library ? (write_dump)(void *)GetProcAddress(library, "MiniDumpWriteDump") : NULL;
++  if (write) {
++    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
++    if (f != INVALID_HANDLE_VALUE) {
++      BOOL ok = write(GetCurrentProcess(), GetCurrentProcessId(), f,
++          MiniDumpWithFullMemory | MiniDumpWithFullMemoryInfo | MiniDumpWithThreadInfo,
++          NULL, NULL, NULL);
++      DWORD err = ok ? ERROR_SUCCESS : GetLastError();
++      CloseHandle(f);
++      if (!ok) DeleteFileW(path);
++      fprintf(stderr, "GPU full process dump: %s (0x%08lx)\n", ok ? "complete" : "failed", err);
++    } else fprintf(stderr, "GPU full process dump: create failed (%lu)\n", GetLastError());
++  } else fprintf(stderr, "GPU full process dump: dbghelp unavailable\n");
++  if (library) FreeLibrary(library);
++  free(path);
++}
++#endif
+diff --git a/engine/src/hip.c b/engine/src/hip.c
+--- a/engine/src/hip.c
++++ b/engine/src/hip.c
+@@ -92,7 +92,7 @@
+ #define HIP(call)                                                                                            \
+   do {                                                                                                       \
+     hipError_t e_ = (call);                                                                                  \
+-    if (e_ != 0) ie_die("HIP error %d (%s) in %s", e_, H.GetErrorString ? H.GetErrorString(e_) : "?", #call); \
++    if (e_ != 0) ie_die("HIP error %d (%s) in %s at %s:%d (%s)", e_, H.GetErrorString ? H.GetErrorString(e_) : "?", #call, __FILE__, __LINE__, __func__); \
+   } while (0)
+
+ #ifdef _WIN32
+@@ -1286,7 +1286,12 @@
+   static int v = -1;
+   if (v < 0) {
+     const char *e = getenv("IE_INK_H17_EXACT");
+-    v = (e && *e) ? (atoi(e) != 0) : 1; /* R72 promoted default ON (=0 opts out) */
++#ifdef _WIN32
++    /* Persistent exact loop controllers wait for other workgroups on the display GPU. */
++    v = (e && *e) ? (atoi(e) != 0) : 0;
++#else
++    v = (e && *e) ? (atoi(e) != 0) : 1;
++#endif
+   }
+   return v;
+ }
+@@ -15276,6 +15281,13 @@
+ void gpu_vis_event_record(void *ev, void *st) {
+   HIP(H.EventRecord((hipEvent_t)ev, st ? (hipStream_t)st : cur_stream));
+ }
++int gpu_vis_event_ready(void *ev) {
++  if (!H.EventQuery) return 0;
++  const hipError_t status = H.EventQuery((hipEvent_t)ev);
++  if (status == TR_HIP_NOT_READY) return 0;
++  HIP(status);
++  return 1;
++}
+ void gpu_vis_event_sync(void *ev) {
+   HIP(H.EventSynchronize((hipEvent_t)ev));
+ }
+diff --git a/engine/src/json.c b/engine/src/json.c
+--- a/engine/src/json.c
++++ b/engine/src/json.c
+@@ -100,6 +100,7 @@
+   char *err;
+   size_t errn;
+   int depth;
++  int model_tool;
+ } jp;
+
+ static void ws(jp *p) {
+@@ -144,13 +145,26 @@
+   sb_add(b, o, k);
+ }
+ /* at the opening quote; returns a malloc'ed string */
++const char *json_model_whitespace_escape(char c) {
++  switch (c) {
++  case '\t': return "\\t";
++  case '\n': return "\\n";
++  case '\r': return "\\r";
++  default: return NULL;
++  }
++}
++
+ static char *pstr(jp *p, size_t *len) {
+   p->s++;
+   sbuf b = {0};
+   sb_grow(&b, 16);
+   while (p->s < p->e && *p->s != '"') {
+     const char c = *p->s++;
+-    if ((unsigned char)c < 0x20) { sb_free(&b); fail(p, "control character in a string"); return NULL; }
++    if ((unsigned char)c < 0x20 && !(p->model_tool && json_model_whitespace_escape(c))) {
++      sb_free(&b);
++      fail(p, "control character in a string");
++      return NULL;
++    }
+     if (c != '\\') { sb_add(&b, &c, 1); continue; }
+     if (p->s >= p->e) break;
+     const char x = *p->s++;
+@@ -242,14 +256,22 @@
+   return fail(p, "unexpected character");
+ }
+
+-jval *json_parse(const char *s, size_t n, char *err, size_t errn) {
++static jval *parse_json(const char *s, size_t n, char *err, size_t errn, int model_tool) {
+   if (err && errn) err[0] = 0;
+-  jp p = {s, s + n, err, errn, 0};
++  jp p = {s, s + n, err, errn, 0, model_tool};
+   jval *v = pval(&p);
+   if (!v) return NULL;
+   ws(&p);
+   if (p.s != p.e) { json_free(v); return fail(&p, "text after the value"); }
+   return v;
++}
++
++jval *json_parse(const char *s, size_t n, char *err, size_t errn) {
++  return parse_json(s, n, err, errn, 0);
++}
++
++jval *json_parse_model_tool(const char *s, size_t n, char *err, size_t errn) {
++  return parse_json(s, n, err, errn, 1);
+ }
+
+ void json_free(jval *v) {
+diff --git a/engine/src/json.h b/engine/src/json.h
+--- a/engine/src/json.h
++++ b/engine/src/json.h
+@@ -19,6 +19,9 @@
+
+ /* NULL on error (a message in err). Depth at most 64. */
+ jval *json_parse(const char *s, size_t n, char *err, size_t errn);
++/* Model tool output can contain literal tabs and line breaks in strings. */
++jval *json_parse_model_tool(const char *s, size_t n, char *err, size_t errn);
++const char *json_model_whitespace_escape(char c);
+ void json_free(jval *v);
+ /* The member key of object o, or NULL. */
+ const jval *json_get(const jval *o, const char *key);
+diff --git a/engine/src/serve.c b/engine/src/serve.c
+--- a/engine/src/serve.c
++++ b/engine/src/serve.c
+@@ -138,7 +138,7 @@
+ typedef struct job {
+   int fd;
+   unsigned long rid;
+-  int stream, usage;
++  int stream, usage, prefill_progress;
+   tok_ids prompt;
+   gen_params gp;
+   chat_img *img_urls; /* image URLs pointing into req */
+@@ -391,6 +391,14 @@
+   if (send_all(j->fd, b->p, b->n)) j->dead = 1;
+   sb_free(b);
+ }
++
++static void sse_prefill(void *ctx, uint32_t loaded, uint32_t total, uint32_t computed, double ms) {
++  job *j = ctx;
++  if (j->dead) return;
++  sbuf b = {0};
++  sb_printf(&b, ": inkling-prefill %u %u %u %.0f\n", loaded, total, computed, ms);
++  sse_send(j, &b);
++}
+ /* text (NULL: the role chunk) or finish */
+ static void sse_chunk(job *j, const char *text, size_t n, const char *finish) {
+   sbuf b = {0};
+@@ -671,6 +679,8 @@
+   }
+   const size_t from = j->ink_arg_pos;
+   limit = from + utf8_whole(s + from, limit - from);
++  sbuf encoded = {0};
++  size_t raw_start = from;
+   size_t pos = from;
+   for (; pos < limit; pos++) {
+     const char c = s[pos];
+@@ -678,6 +688,14 @@
+       if (j->ink_arg_escape) j->ink_arg_escape = 0;
+       else if (c == '\\') j->ink_arg_escape = 1;
+       else if (c == '"') j->ink_arg_string = 0;
++      else if ((unsigned char)c < 0x20) {
++        const char *escape = json_model_whitespace_escape(c);
++        if (escape) {
++          sb_add(&encoded, s + raw_start, pos - raw_start);
++          sb_add(&encoded, escape, 2);
++          raw_start = pos + 1;
++        }
++      }
+     } else if (c == '"') {
+       j->ink_arg_string = 1;
+     } else if (c == '{') {
+@@ -687,7 +705,13 @@
+       break;
+     }
+   }
+-  tcs_piece(j, k, s + from, pos - from);
++  if (encoded.p) {
++    sb_add(&encoded, s + raw_start, pos - raw_start);
++    tcs_piece(j, k, encoded.p, encoded.n);
++    sb_free(&encoded);
++  } else {
++    tcs_piece(j, k, s + from, pos - from);
++  }
+   j->ink_arg_pos = pos;
+ }
+
+@@ -927,6 +951,77 @@
+   if (every > 0 && HIT_WIN[0] >= (uint64_t)every) hit_log();
+ }
+
++#ifdef _WIN32
++/* The worker owns one replay at a time. Persist only the parsed body (no HTTP
++ * headers) and the actual seed, encrypted to the interactive Windows account. */
++#include <wincrypt.h>
++/* Each record is a DPAPI blob preceded by its little-endian size. A short
++ * final record after power loss does not invalidate earlier requests. */
++static void record_request_history(const wchar_t *path, const DATA_BLOB *encrypted) {
++  const wchar_t suffix[] = L".history";
++  size_t n = wcslen(path);
++  wchar_t *file = malloc(n * sizeof *file + sizeof suffix);
++  if (!file) { fprintf(stderr, "diagnostic history: out of memory\n"); return; }
++  memcpy(file, path, n * sizeof *file);
++  memcpy(file + n, suffix, sizeof suffix);
++  FILE *f = _wfopen(file, L"ab");
++  if (f && _fseeki64(f, 0, SEEK_END) == 0 && _ftelli64(f) >= (64LL << 20)) {
++    fclose(f);
++    f = NULL;
++    const wchar_t ext[] = L".previous";
++    size_t len = wcslen(file);
++    wchar_t *previous = malloc(len * sizeof *previous + sizeof ext);
++    if (previous) {
++      memcpy(previous, file, len * sizeof *previous);
++      memcpy(previous + len, ext, sizeof ext);
++      if (MoveFileExW(file, previous, MOVEFILE_REPLACE_EXISTING))
++        f = _wfopen(file, L"ab");
++      free(previous);
++    }
++  }
++  free(file);
++  if (!f) { fprintf(stderr, "diagnostic history: open or rotation failed\n"); return; }
++  DWORD bytes = encrypted->cbData;
++  int ok = fwrite(&bytes, sizeof bytes, 1, f) == 1 && fwrite(encrypted->pbData, 1, bytes, f) == bytes;
++  if (fclose(f) != 0) ok = 0;
++  if (!ok) fprintf(stderr, "diagnostic history: incomplete record\n");
++}
++static void diagnostic_replay(const job *j) {
++  const wchar_t *path = _wgetenv(L"IE_DS_DIAG_REPLAY");
++  if (!path || !*path) return;
++  if (!j) {
++    if (!DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND)
++      fprintf(stderr, "diagnostic replay cleanup failed (%lu)\n", GetLastError());
++    return;
++  }
++  diagnostic_replay(NULL);
++  static HMODULE lib;
++  if (!lib) lib = LoadLibraryExW(L"crypt32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++  typedef BOOL (WINAPI *protect_fn)(DATA_BLOB *, LPCWSTR, DATA_BLOB *, PVOID,
++                                    CRYPTPROTECT_PROMPTSTRUCT *, DWORD, DATA_BLOB *);
++  protect_fn protect = lib ? (protect_fn)(void *)GetProcAddress(lib, "CryptProtectData") : NULL;
++  if (!protect) { fprintf(stderr, "diagnostic replay: DPAPI unavailable\n"); return; }
++  sbuf data = {0};
++  sb_printf(&data, "{\"request_id\":%lu,\"seed\":\"%llu\",\"prompt_tokens\":%u,\"body\":",
++            j->rid, (unsigned long long)j->gp.seed, j->prompt.n);
++  py_json(&data, j->req);
++  sb_puts(&data, "}");
++  DATA_BLOB plain = {(DWORD)data.n, (BYTE *)data.p}, encrypted = {0};
++  if (protect(&plain, L"Inkling diagnostic request", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &encrypted)) {
++    record_request_history(path, &encrypted);
++    FILE *f = _wfopen(path, L"wb");
++    int ok = 0;
++    if (f) {
++      ok = fwrite(encrypted.pbData, 1, encrypted.cbData, f) == encrypted.cbData;
++      if (fclose(f)) ok = 0;
++    }
++    if (!ok) { DeleteFileW(path); fprintf(stderr, "diagnostic replay: write failed\n"); }
++    LocalFree(encrypted.pbData);
++  } else fprintf(stderr, "diagnostic replay: encryption failed (%lu)\n", GetLastError());
++  sb_free(&data);
++}
++#endif
++
+ static void run_job(job *j) {
+   if (peer_gone(j->fd)) { /* gone while it waited in the queue */
+     fprintf(stderr, "[%lu] client gone before the start\n", j->rid);
+@@ -1018,6 +1113,7 @@
+   if (j->think) sb_add(&j->all, "<think>\n", 8); /* the prompt opened <think>: the client sees the whole block (Open WebUI folds it) */
+   flush_text(j, 0);
+   j->gp.emit = on_tokens, j->gp.ctx = j;
++  if (j->prefill_progress) j->gp.report_prefill = sse_prefill;
+   gen_stats st;
+   gen_run(&GC, j->prompt.v, j->prompt.n, &j->gp, &st);
+   if (vembs) {
+@@ -1408,7 +1504,13 @@
+     if (!QH) QT = NULL;
+     QN--, BUSY = 1, dl.tv_sec = 0;
+     pthread_mutex_unlock(&QM);
++#ifdef _WIN32
++    diagnostic_replay(j);
++#endif
+     run_job(j);
++#ifdef _WIN32
++    diagnostic_replay(NULL);
++#endif
+     job_free(j);         /* the client has the whole answer */
+     gpu_trace_flush();
+     if (GC.dc) { /* the disk thread writes what the request queued (a switch, an eviction) and, with no idle time, its new checkpoints */
+@@ -1428,7 +1530,7 @@
+   char method[16], path[256];
+   char *body;
+   size_t body_n;
+-  int has_len, chunked, expect100, agent;
++  int has_len, chunked, expect100, agent, prefill_progress;
+   size_t len;
+   char auth[512];
+ } request;
+@@ -1465,6 +1567,7 @@
+     else if (kn == 17 && !strncasecmp(line, "Transfer-Encoding", 17) && vn >= 7 && !strncasecmp(v, "chunked", 7)) r->chunked = 1;
+     else if (kn == 6 && !strncasecmp(line, "Expect", 6) && vn >= 12 && !strncasecmp(v, "100-continue", 12)) r->expect100 = 1;
+     else if (kn == 13 && !strncasecmp(line, "Authorization", 13)) snprintf(r->auth, sizeof r->auth, "%.*s", (int)vn, v);
++    else if (kn == 17 && !strncasecmp(line, "X-Inkling-Prefill", 17) && vn == 1 && v[0] == '1') r->prefill_progress = 1;
+     else if (kn == 10 && !strncasecmp(line, "User-Agent", 10)) {
+       if (vn >= 9 && !strncasecmp(v, "opencode/", 9)) r->agent = AGENT_OPENCODE;
+       else if (vn >= 4 && !strncasecmp(v, "omp/", 4)) r->agent = AGENT_OMP;
+@@ -1779,6 +1882,7 @@
+   }
+   const jval *st = json_get(root, "stream");
+   j->stream = st && st->t == J_TRUE;
++  j->prefill_progress = j->stream && r->prefill_progress;
+   const jval *so = json_get(root, "stream_options"), *iu = json_get(so, "include_usage");
+   j->usage = iu && iu->t == J_TRUE;
+   int think = O.think;

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.log
+*.jsonl
+*.gguf
+*.hsaco
+*.dll
+*.exe
+*.partial
+*.tmp
+*.local.*
+.env
+providers.json
+chatLanguageModels.json
+work/

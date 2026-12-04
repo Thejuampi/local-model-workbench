@@ -1,0 +1,18 @@
+{
+  "target": "gfx1201",
+  "upstream": "https://github.com/SaloQT/rdna4-amd-infer",
+  "base": "90c7d2193cfe75249b1122ec4044403330ae15e0",
+  "versions": {
+    "r87": {
+      "sha256": "1fa82d5e978f2b383b05ac1dfa22596fc5ff24bf00a13a45bda360e29d42ccb6"
+    },
+    "r87-iq4": {
+      "sha256": "744834b6746ab523c921f0b60bf99de8195c9d9b8f1453497cc6c9c14bf19838",
+      "verifier_revision": "7fd2ec490ef64797806c220ffd6238a74f462082"
+    },
+    "main-43abb7f": {
+      "sha256": "3bfcb7559ac8c88a6a90e8dee9d9b2d03979c03bade7680b95a787ff621e430c",
+      "revision": "43abb7f3d59d1c2db78e8042734f32c8197fb822"
+    }
+  }
+}

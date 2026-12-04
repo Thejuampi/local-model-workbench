@@ -1,0 +1,191 @@
+{
+  "device": "AMD Radeon RX 9070 XT",
+  "free_bytes": 16937582592,
+  "modules": [
+    "1fa82d5e978f2b383b05ac1dfa22596fc5ff24bf00a13a45bda360e29d42ccb6",
+    "3bfcb7559ac8c88a6a90e8dee9d9b2d03979c03bade7680b95a787ff621e430c"
+  ],
+  "cases": [
+    {
+      "tokens": 2,
+      "tree": false,
+      "history": true,
+      "packs": 11,
+      "output_sha256": "26c6298d26c39b993fb03348b68440e197b2c725601131a7997360687293bb61",
+      "median_us": [
+        22.81,
+        17.81
+      ],
+      "paired_speedup": 1.281,
+      "samples_us": [
+        [
+          22.95,
+          24.99,
+          22.75,
+          22.65,
+          22.81,
+          21.88,
+          24.73,
+          24.55,
+          22.41,
+          21.66,
+          24.24
+        ],
+        [
+          17.81,
+          17.83,
+          19.76,
+          19.7,
+          17.62,
+          17.65,
+          17.52,
+          17.64,
+          17.49,
+          19.5,
+          19.49
+        ]
+      ]
+    },
+    {
+      "tokens": 4,
+      "tree": false,
+      "history": true,
+      "packs": 19,
+      "output_sha256": "b327ebf444286b1a5ad5d7e61d06654cc505d5fa981c84e6f69d038087e0f57d",
+      "median_us": [
+        37.75,
+        26.83
+      ],
+      "paired_speedup": 1.434,
+      "samples_us": [
+        [
+          37.75,
+          39.54,
+          37.6,
+          39.08,
+          37.0,
+          36.16,
+          36.92,
+          36.66,
+          37.97,
+          38.95,
+          43.47
+        ],
+        [
+          29.03,
+          26.48,
+          28.71,
+          27.02,
+          26.83,
+          26.83,
+          25.32,
+          26.78,
+          26.48,
+          27.13,
+          24.34
+        ]
+      ]
+    },
+    {
+      "tokens": 6,
+      "tree": false,
+      "history": true,
+      "packs": 22,
+      "output_sha256": "b53dcdd00670e6660c608f5fd4a0bbdeeff0c8dcb9f542cda5a098b50bdada2f",
+      "median_us": [
+        47.68,
+        30.94
+      ],
+      "paired_speedup": 1.553,
+      "samples_us": [
+        [
+          49.88,
+          49.11,
+          47.85,
+          49.65,
+          46.54,
+          48.16,
+          46.69,
+          47.6,
+          46.17,
+          47.68,
+          45.58
+        ],
+        [
+          30.94,
+          35.57,
+          30.53,
+          31.93,
+          31.22,
+          30.99,
+          30.48,
+          30.75,
+          29.5,
+          31.71,
+          29.34
+        ]
+      ]
+    },
+    {
+      "tokens": 8,
+      "tree": false,
+      "history": true,
+      "packs": 24,
+      "output_sha256": "4067f66ae533dce944a840186e825ce859fbe6d995673d3608f498d23d213e3f",
+      "median_us": [
+        56.97,
+        35.04
+      ],
+      "paired_speedup": 1.609,
+      "samples_us": [
+        [
+          56.06,
+          57.82,
+          55.07,
+          57.14,
+          56.97,
+          58.39,
+          54.23,
+          57.89,
+          56.11,
+          57.67,
+          53.72
+        ],
+        [
+          34.75,
+          36.67,
+          37.23,
+          36.25,
+          33.89,
+          35.54,
+          35.46,
+          35.04,
+          34.87,
+          34.82,
+          34.77
+        ]
+      ]
+    },
+    {
+      "tokens": 6,
+      "tree": true,
+      "history": true,
+      "packs": 22,
+      "output_sha256": "9cb69e6528c2c09b5489ef46112a6d9aeed50a6fd16a26c6999bfa9b93c63e6b"
+    },
+    {
+      "tokens": 3,
+      "tree": false,
+      "history": false,
+      "packs": 19,
+      "output_sha256": "1e1fb06b5db97f186dfff7d9e174bb5150cb4477fbe4173be489705eec4563f0"
+    },
+    {
+      "tokens": 9,
+      "tree": false,
+      "history": true,
+      "packs": 27,
+      "output_sha256": "8ace30f078960e78fe8f9f7a1e7cdcc283cba3f589f1d9c8043114140eca1b4c"
+    }
+  ]
+}

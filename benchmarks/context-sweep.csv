@@ -1,0 +1,9 @@
+case,target_input,input_tokens,cached_tokens,evaluated_tokens,output_tokens,prefill_ms,decode_ms,prefill_tok_s,decode_tok_s,recall_matches,finish_reason
+long-prompt,8192,8029,0,8029,192,1669,1591,4809,120.7,,length
+long-prompt,122880,122742,8028,114714,192,33838,2035,3390,94.3,,length
+long-prompt,196608,196548,8030,188518,192,65388,2349,2883,81.7,,length
+long-prompt,253952,253970,122699,131271,192,61311,2575,2141,74.6,,length
+long-prompt,319488,319567,2,319565,192,136668,6544,2338,29.3,,length
+long-prompt,385024,384970,2,384968,192,197847,11602,1946,16.5,,length
+recall-calibration,8192,8209,2,8207,250,1832,7183,4479,34.8,3,stop
+recall-256k,253952,253972,2,253970,338,102980,16826,2466,20.1,3,stop

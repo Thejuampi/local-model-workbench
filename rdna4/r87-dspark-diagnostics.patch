@@ -1,0 +1,155 @@
+--- a/engine/src/hip.c
++++ b/engine/src/hip.c
+@@ -4621,2 +4621,57 @@
+ }
++/* A fixed file-backed ring survives process exit. Only the inference thread
++ * fences launches inside the DSpark draft being diagnosed. */
++enum { DS_DIAG_ROWS = 64, DS_DIAG_WIDTH = 192 };
++static _Thread_local struct {
++  char *rows, *current;
++  int initialized, active, layer, step;
++  unsigned pos, tokens;
++  unsigned long long sequence;
++} ds_diag;
++
++static void ds_diag_mark(const char *op, unsigned x, unsigned y, unsigned z) {
++  char text[DS_DIAG_WIDTH];
++  char *row = ds_diag.rows + (ds_diag.sequence % DS_DIAG_ROWS) * DS_DIAG_WIDTH;
++  int n = snprintf(text, sizeof text, "? seq=%llu pos=%u draft=%u layer=%d step=%d op=%s grid=%ux%ux%u",
++                   ++ds_diag.sequence, ds_diag.pos, ds_diag.tokens, ds_diag.layer, ds_diag.step, op, x, y, z);
++  memset(row, ' ', DS_DIAG_WIDTH - 1);
++  if (n > 0) memcpy(row, text, (size_t)n < sizeof text ? (size_t)n : sizeof text - 1);
++  row[DS_DIAG_WIDTH - 1] = '\n';
++  ds_diag.current = row;
++}
++
++static void ds_diag_fence(hipStream_t stream) {
++  HIP(H.StreamSynchronize(stream));
++  *ds_diag.current = '+';
++}
++
++static void ds_diag_begin(unsigned pos, unsigned tokens) {
++  if (!ds_diag.initialized) {
++    ds_diag.initialized = 1;
++#ifdef _WIN32
++    const wchar_t *path = _wgetenv(L"IE_DS_DIAG_TRACE");
++    if (path && *path) {
++      const DWORD bytes = DS_DIAG_WIDTH * DS_DIAG_ROWS;
++      HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
++      if (f == INVALID_HANDLE_VALUE) ie_die("could not open DSpark diagnostic trace (win32 %lu)", GetLastError());
++      HANDLE map = CreateFileMappingW(f, NULL, PAGE_READWRITE, 0, bytes, NULL);
++      if (map) ds_diag.rows = MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, bytes);
++      if (!ds_diag.rows) ie_die("could not map DSpark diagnostic trace (win32 %lu)", GetLastError());
++      CloseHandle(map);
++      CloseHandle(f);
++      memset(ds_diag.rows, ' ', bytes);
++      for (unsigned i = 1; i <= DS_DIAG_ROWS; i++) ds_diag.rows[i * DS_DIAG_WIDTH - 1] = '\n';
++      fprintf(stderr, "DSpark diagnostics: per-dispatch fences enabled; '+' completed, '?' pending\n");
++    }
++#endif
++  }
++  if (!ds_diag.rows) return;
++  ds_diag.active = 1;
++  ds_diag.pos = pos; ds_diag.tokens = tokens;
++  ds_diag.layer = ds_diag.step = -1;
++  ds_diag_mark("prior-device-work", 0, 0, 0);
++  HIP(H.DeviceSynchronize());
++  *ds_diag.current = '+';
++}
++
+ static inline void hip_launch_raw(gpu_backend *b, int k,
+@@ -4625,2 +4680,3 @@
+                                   unsigned lds_bytes, hipStream_t st, void **args) {
++  if (ds_diag.active) ds_diag_mark(kname[k], gx, gy, gz);
+   const k_arg_meta *km = &b->kmeta[k];
+@@ -4649,2 +4705,3 @@
+   }
++  if (ds_diag.active) ds_diag_fence(st);
+ }
+@@ -11889,2 +11946,3 @@
+         tr_run("ds_draft", pos, T);
++        ds_diag_begin(pos, T);
+         static int dsprof_dr = -1;
+@@ -11962,2 +12020,3 @@
+         for (u32 il = 0; il < d->n_layer; il++) {
++          ds_diag.layer = (int)il;
+           /* pre-attn RMSNorm + Q8 (skipped when previous layer's H25c fused it) */
+@@ -12085,2 +12144,3 @@
+         }
++        ds_diag.layer = -1;
+         /* final output_norm -> b->ds.hidden [B, dim] */
+@@ -12115,3 +12175,5 @@
+             *(uint64_t *)b->ds.zpin = b->base.ds_samp->rng;
++            if (ds_diag.active) ds_diag_mark("seed-host-to-device", 0, 0, 0);
+             HIP(H.MemcpyAsync(zb + offsetof(ds_zsamp_hdr, rng_state), b->ds.zpin, 8u, hipMemcpyHostToDevice, cur_stream));
++            if (ds_diag.active) ds_diag_fence(cur_stream);
+           }
+@@ -12154,2 +12216,3 @@
+           for (u32 i = 0; i < nd; i++) {
++            ds_diag.step = (int)i;
+             float *hi = (float *)((char *)b->ds.hidden + (size_t)(i + 1u) * hs);
+@@ -12282,4 +12345,6 @@
+           if (zsync_samp) {
++            if (ds_diag.active) ds_diag_mark("sample-device-to-host", 0, 0, 0);
+             HIP(H.MemcpyAsync(b->ds.zpin, b->ds.zbuf, sizeof(ds_zsamp_hdr), hipMemcpyDeviceToHost, cur_stream));
+             HIP(H.StreamSynchronize(cur_stream));
++            if (ds_diag.active) *ds_diag.current = '+';
+             const ds_zsamp_hdr *zh = (const ds_zsamp_hdr *)b->ds.zpin;
+@@ -12399,2 +12464,3 @@
+       }
++      ds_diag.active = 0;
+       (void)last_only;
+--- a/engine/src/serve.c
++++ b/engine/src/serve.c
+@@ -923,2 +923,41 @@
+
++#ifdef _WIN32
++/* The worker owns one replay at a time. Persist only the parsed body (no HTTP
++ * headers) and the actual seed, encrypted to the interactive Windows account. */
++#include <wincrypt.h>
++static void diagnostic_replay(const job *j) {
++  const wchar_t *path = _wgetenv(L"IE_DS_DIAG_REPLAY");
++  if (!path || !*path) return;
++  if (!j) {
++    if (!DeleteFileW(path) && GetLastError() != ERROR_FILE_NOT_FOUND)
++      fprintf(stderr, "diagnostic replay cleanup failed (%lu)\n", GetLastError());
++    return;
++  }
++  diagnostic_replay(NULL);
++  static HMODULE lib;
++  if (!lib) lib = LoadLibraryExW(L"crypt32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++  typedef BOOL (WINAPI *protect_fn)(DATA_BLOB *, LPCWSTR, DATA_BLOB *, PVOID,
++                                    CRYPTPROTECT_PROMPTSTRUCT *, DWORD, DATA_BLOB *);
++  protect_fn protect = lib ? (protect_fn)(void *)GetProcAddress(lib, "CryptProtectData") : NULL;
++  if (!protect) { fprintf(stderr, "diagnostic replay: DPAPI unavailable\n"); return; }
++  sbuf data = {0};
++  sb_printf(&data, "{\"request_id\":%lu,\"seed\":\"%llu\",\"prompt_tokens\":%u,\"body\":",
++            j->rid, (unsigned long long)j->gp.seed, j->prompt.n);
++  py_json(&data, j->req);
++  sb_puts(&data, "}");
++  DATA_BLOB plain = {(DWORD)data.n, (BYTE *)data.p}, encrypted = {0};
++  if (protect(&plain, L"Inkling diagnostic request", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &encrypted)) {
++    FILE *f = _wfopen(path, L"wb");
++    int ok = 0;
++    if (f) {
++      ok = fwrite(encrypted.pbData, 1, encrypted.cbData, f) == encrypted.cbData;
++      if (fclose(f)) ok = 0;
++    }
++    if (!ok) { DeleteFileW(path); fprintf(stderr, "diagnostic replay: write failed\n"); }
++    LocalFree(encrypted.pbData);
++  } else fprintf(stderr, "diagnostic replay: encryption failed (%lu)\n", GetLastError());
++  sb_free(&data);
++}
++#endif
++
+ static void run_job(job *j) {
+@@ -1372,3 +1411,9 @@
+     pthread_mutex_unlock(&QM);
++#ifdef _WIN32
++    diagnostic_replay(j);
++#endif
+     run_job(j);
++#ifdef _WIN32
++    diagnostic_replay(NULL);
++#endif
+     job_free(j);         /* the client has the whole answer */

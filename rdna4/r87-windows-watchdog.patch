@@ -1,0 +1,17 @@
+--- a/engine/src/hip.c
++++ b/engine/src/hip.c
+@@ -93,3 +93,3 @@
+     hipError_t e_ = (call);                                                                                  \
+-    if (e_ != 0) ie_die("HIP error %d (%s) in %s", e_, H.GetErrorString ? H.GetErrorString(e_) : "?", #call); \
++    if (e_ != 0) ie_die("HIP error %d (%s) in %s at %s:%d (%s)", e_, H.GetErrorString ? H.GetErrorString(e_) : "?", #call, __FILE__, __LINE__, __func__); \
+   } while (0)
+@@ -1266,3 +1266,8 @@
+     const char *e = getenv("IE_INK_H17_EXACT");
+-    v = (e && *e) ? (atoi(e) != 0) : 1; /* R72 promoted default ON (=0 opts out) */
++#ifdef _WIN32
++    /* R87's persistent exact loop controllers wait for other workgroups on the display GPU. */
++    v = (e && *e) ? (atoi(e) != 0) : 0;
++#else
++    v = (e && *e) ? (atoi(e) != 0) : 1;
++#endif
+   }

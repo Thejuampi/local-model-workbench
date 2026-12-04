@@ -1,0 +1,314 @@
+{
+  "device": "AMD Radeon RX 9070 XT",
+  "free_bytes": 16937582592,
+  "modules": [
+    "1fa82d5e978f2b383b05ac1dfa22596fc5ff24bf00a13a45bda360e29d42ccb6",
+    "744834b6746ab523c921f0b60bf99de8195c9d9b8f1453497cc6c9c14bf19838"
+  ],
+  "cases": [
+    {
+      "tokens": 2,
+      "tree": false,
+      "history": true,
+      "packs": 12,
+      "active_experts": 12,
+      "banks": 1,
+      "weight_bytes": 17915904,
+      "output_sha256": "fafa373229dea546e9306388f2a974f66742a9015b40a8891030ecb791434503",
+      "median_us": [
+        50.34,
+        35.09
+      ],
+      "paired_speedup": 1.384,
+      "samples_us": [
+        [
+          48.07,
+          54.15,
+          50.55,
+          50.34,
+          50.83,
+          52.95,
+          46.43,
+          52.99,
+          32.76,
+          24.67,
+          24.63
+        ],
+        [
+          33.61,
+          36.32,
+          34.66,
+          36.38,
+          35.09,
+          38.68,
+          36.39,
+          38.59,
+          19.55,
+          19.22,
+          19.37
+        ]
+      ]
+    },
+    {
+      "tokens": 4,
+      "tree": false,
+      "history": true,
+      "packs": 21,
+      "active_experts": 21,
+      "banks": 1,
+      "weight_bytes": 31352832,
+      "output_sha256": "f13f5c6ca1363ca73e9dd32e1c07148787f2cfde35dd0b4b3379f3ce26175be3",
+      "median_us": [
+        40.61,
+        30.57
+      ],
+      "paired_speedup": 1.334,
+      "samples_us": [
+        [
+          40.99,
+          41.2,
+          41.6,
+          40.73,
+          40.83,
+          40.35,
+          40.56,
+          39.89,
+          39.99,
+          39.51,
+          40.61
+        ],
+        [
+          30.63,
+          30.49,
+          30.98,
+          30.65,
+          30.44,
+          30.59,
+          30.57,
+          29.91,
+          29.98,
+          27.76,
+          30.69
+        ]
+      ]
+    },
+    {
+      "tokens": 6,
+      "tree": false,
+      "history": true,
+      "packs": 23,
+      "active_experts": 22,
+      "banks": 1,
+      "weight_bytes": 32845824,
+      "output_sha256": "1459cdcf1acabc7b9000a786543fc160b469141d4d3d89e909687ea281e8b878",
+      "median_us": [
+        52.24,
+        35.75
+      ],
+      "paired_speedup": 1.495,
+      "samples_us": [
+        [
+          52.24,
+          53.87,
+          50.86,
+          53.19,
+          47.89,
+          52.89,
+          49.89,
+          68.0,
+          49.44,
+          53.86,
+          51.9
+        ],
+        [
+          34.16,
+          37.19,
+          33.39,
+          35.95,
+          36.49,
+          36.17,
+          33.43,
+          35.98,
+          32.78,
+          35.75,
+          34.71
+        ]
+      ]
+    },
+    {
+      "tokens": 8,
+      "tree": false,
+      "history": true,
+      "packs": 25,
+      "active_experts": 23,
+      "banks": 1,
+      "weight_bytes": 34338816,
+      "output_sha256": "5a5daa2ba4a70dbe8b56139c52e788d3bb3a99ea660a2dcfb2e9cffd90631e30",
+      "median_us": [
+        57.22,
+        41.8
+      ],
+      "paired_speedup": 1.353,
+      "samples_us": [
+        [
+          57.92,
+          57.22,
+          57.92,
+          57.3,
+          56.43,
+          55.7,
+          55.85,
+          55.1,
+          56.85,
+          64.24,
+          57.96
+        ],
+        [
+          43.04,
+          42.61,
+          42.22,
+          41.8,
+          41.54,
+          42.36,
+          41.28,
+          40.95,
+          43.43,
+          40.26,
+          37.1
+        ]
+      ]
+    },
+    {
+      "tokens": 6,
+      "tree": true,
+      "history": true,
+      "packs": 23,
+      "active_experts": 22,
+      "banks": 1,
+      "weight_bytes": 32845824,
+      "output_sha256": "6274894cdc4750894908dafb51411e10c6b00b783b1b5db0695757df17562f79"
+    },
+    {
+      "tokens": 3,
+      "tree": false,
+      "history": false,
+      "packs": 18,
+      "active_experts": 18,
+      "banks": 1,
+      "weight_bytes": 26873856,
+      "output_sha256": "44cb616a0cebbd6245d839a4d46660e114ebfc4857243a5459e0fdd46d3c4bbe"
+    },
+    {
+      "tokens": 9,
+      "tree": false,
+      "history": true,
+      "packs": 26,
+      "active_experts": 24,
+      "banks": 1,
+      "weight_bytes": 35831808,
+      "output_sha256": "9f7fb94e9ac4d27817b0bc6b2d5531f05bc01715274718c5528a8007c34d3fb1"
+    },
+    {
+      "tokens": 4,
+      "tree": false,
+      "history": true,
+      "packs": 29,
+      "active_experts": 29,
+      "banks": 4,
+      "weight_bytes": 173187072,
+      "output_sha256": "8c23e3b1b006c3c8a20eb42dc9d0e19ac688545d1287bfe1757551298aba923f",
+      "median_us": [
+        82.32,
+        77.25
+      ],
+      "paired_speedup": 1.061,
+      "samples_us": [
+        [
+          87.59,
+          70.86,
+          83.54,
+          81.02,
+          80.31,
+          82.5,
+          81.01,
+          82.93,
+          82.87,
+          82.94,
+          82.32,
+          80.79,
+          80.31,
+          78.79,
+          86.97
+        ],
+        [
+          82.4,
+          84.35,
+          77.85,
+          76.39,
+          83.21,
+          72.68,
+          77.25,
+          76.62,
+          76.8,
+          77.11,
+          79.51,
+          82.05,
+          76.73,
+          75.79,
+          77.42
+        ]
+      ]
+    },
+    {
+      "tokens": 6,
+      "tree": false,
+      "history": true,
+      "packs": 42,
+      "active_experts": 42,
+      "banks": 4,
+      "weight_bytes": 250822656,
+      "output_sha256": "1f350a67418387285452a54fdfcef2bbfc56d1cbd50883e29e8dae2bb4c41802",
+      "median_us": [
+        117.04,
+        108.35
+      ],
+      "paired_speedup": 1.064,
+      "samples_us": [
+        [
+          116.2,
+          117.04,
+          119.85,
+          113.19,
+          118.94,
+          114.92,
+          115.52,
+          118.51,
+          112.01,
+          112.41,
+          118.17,
+          117.11,
+          120.11,
+          112.64,
+          118.05
+        ],
+        [
+          110.43,
+          107.72,
+          108.53,
+          107.96,
+          108.71,
+          111.84,
+          108.54,
+          104.39,
+          110.84,
+          107.73,
+          107.48,
+          110.66,
+          104.57,
+          108.35,
+          105.04
+        ]
+      ]
+    }
+  ]
+}

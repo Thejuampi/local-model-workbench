@@ -1,0 +1,35 @@
+{
+  "providers": [
+    {
+      "name": "Local llama.cpp (compact tools)",
+      "type": "openai",
+      "baseUrl": "http://127.0.0.1:8091/v1",
+      "wireApi": "completions",
+      "apiKey": "REPLACE_WITH_YOUR_LOCAL_RELAY_KEY"
+    }
+  ],
+  "models": [
+    {
+      "id": "inkling-2-mini",
+      "name": "Inkling 2 Mini",
+      "provider": "Local llama.cpp (compact tools)",
+      "maxPromptTokens": 237568,
+      "maxContextWindowTokens": 262144,
+      "maxOutputTokens": 24576,
+      "capabilities": {
+        "supports": {
+          "toolCalls": true,
+          "streaming": true,
+          "reasoning_effort": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      }
+    }
+  ]
+}

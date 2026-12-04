@@ -1,0 +1,28 @@
+From 5855b59e02162fcef5261f8af02b87d107121d43 Mon Sep 17 00:00:00 2001
+From: Local Model Workbench <local-model-workbench@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:39:12 -0500
+Subject: [PATCH] fix(dspark): keep the Markov embedding table in VRAM
+
+---
+ engine/src/model.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/engine/src/model.c b/engine/src/model.c
+index fc7b6fd..7e74477 100644
+--- a/engine/src/model.c
++++ b/engine/src/model.c
+@@ -2112,7 +2112,10 @@ int model_load_dspark(model *m, gguf_file *g) {
+   load_mat(&d->mk_rnn_proj, g, "markov.rnn_proj.weight", 3u * r, 2u * r + 2u * d->dim, &wb, 1);
+   load_mat(&d->mk_hidden_out, g, "markov.hidden_out.weight", d->dim, r, &wb, 1);
+   load_mat(&d->mk_w1, g, "markov.w1.weight", d->vocab, r, &wb, 1);
+-  d->mk_w1.host = 1; /* 54.7 MB embedding table (1 row/step): pin in host memory to save VRAM */
++  /* 54.7 MB embedding table (1 row/step): keep it in VRAM by default. Direct GPU reads of the pinned host copy were
++   * followed by intermittent device faults under the DSpark draft/context mix; IE_DS_W1_HOST=1 restores that layout. */
++  const char *w1_host = getenv("IE_DS_W1_HOST");
++  d->mk_w1.host = w1_host && w1_host[0] == '1';
+   if (ie_mat_sink) {
+     ie_mat_sink(&d->mk_rnn_proj);
+     ie_mat_sink(&d->mk_hidden_out);
+-- 
+2.45.1.windows.1
+
