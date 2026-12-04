@@ -147,8 +147,8 @@ class ReviewTaskNameTests(unittest.TestCase):
 
 
 class NativeQuestionTests(unittest.TestCase):
-    legacy = ('{"name":"ask_user","args":{"message":"Elegí una etiqueta.",'
-              '"requestedSchema":{"properties":{"etiqueta":{"type":"string","enum":["Alfa","Beta"],"default":"Alfa"}}}}')
+    legacy = ('{"name":"ask_user","args":{"message":"Choose a label.",'
+              '"requestedSchema":{"properties":{"label":{"type":"string","enum":["Alpha","Beta"],"default":"Alpha"}}}}')
 
     def test_ask_user_requires_an_advertised_tool_and_enabled_choice(self):
         tool = {"type": "function", "function": {"name": "ask_user", "parameters": {
@@ -162,7 +162,7 @@ class NativeQuestionTests(unittest.TestCase):
         self.assertFalse(proxy.question_enabled({"tools": [legacy]}))
 
     def test_converts_the_inkling_stream_with_both_native_choices(self):
-        beginning = [{"role": "assistant"}, {"reasoning_content": "La decisión es del usuario."}]
+        beginning = [{"role": "assistant"}, {"reasoning_content": "The decision belongs to the user."}]
         wire = chat_stream(beginning + [{"content": c} for c in self.legacy])
         converted = list(proxy.question_stream(iter(wire)))
         events = [json.loads(line[6:]) for line in converted if line.startswith(b"data: {")]
@@ -176,7 +176,7 @@ class NativeQuestionTests(unittest.TestCase):
 
     def test_preserves_examples_native_calls_and_truncated_output(self):
         for content, finish in [("```json\n" + self.legacy + "\n```", "stop"),
-                                (self.legacy + "\nEjemplo de JSON.", "stop"),
+                                (self.legacy + "\nJSON example.", "stop"),
                                 (self.legacy, "length"), ('{"name":"edit","args":{}}', "stop")]:
             outgoing = chat_stream([{"content": content}], finish)
             self.assertEqual(list(proxy.question_stream(iter(outgoing))), outgoing)

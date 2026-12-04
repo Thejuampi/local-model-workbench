@@ -1,24 +1,24 @@
-# Notas de diagnóstico
+# Diagnostics notes
 
-## Separar latencia y rendimiento
+## Separate latency and throughput
 
-Buscá primero tiempo hasta el primer token, tokens evaluados de entrada y tokens de salida. En una respuesta con caché, el total de tokens de entrada incluye el prefijo reutilizado. Para calcular el rendimiento de prefill, usá solo el tramo evaluado. En Copilot, cada lectura o salida de terminal puede volver a entrar al turno siguiente. La duración de la tarea también incluye cada pausa entre inferencia y herramienta.
+Start with time to first token, evaluated input tokens, and output tokens. In a cached response, the total input-token count includes the reused prefix. To calculate prefill throughput, use only the evaluated span. In Copilot, every file read or terminal output can re-enter the following turn. Task duration also includes each pause between inference and tool execution.
 
-En Windows, alineá la hora de cada request de `ie-serve` con los contadores de GPU del PID del servidor. En un intervalo con esos contadores, el mayor valor de motor observado fue de 4,31 % en el motor de copia. Otra muestra registró 13.463 MiB de VRAM dedicada para el PID. Son medidas de WDDM y memoria reservada. Para medir ocupación global o potencia del dispositivo, usá las métricas del driver AMD. [AMD ADLX](https://gpuopen.com/adlx/)
+On Windows, align the timestamp of each `ie-serve` request with the server PID's GPU counters. In one interval with those counters, the highest observed engine value was 4.31% for the copy engine. Another sample recorded 13,463 MiB of dedicated VRAM for the PID. These are WDDM and reserved-memory measurements. To measure global occupancy or device power, use the AMD driver metrics. [AMD ADLX](https://gpuopen.com/adlx/)
 
-## Catálogo de skills
+## Skill catalog
 
-Se comprobó la hipótesis de duplicación con Copilot CLI 1.0.116, el catálogo público de Awesome Copilot y una lectura real en el mismo chat.
+The duplication hypothesis was tested with Copilot CLI 1.0.116, the public Awesome Copilot catalog, and a real read in the same chat.
 
-| Configuración | Entradas en el sistema | Entradas en la herramienta skill | Coincidencias simultáneas |
+| Configuration | Entries in the system | Entries in the skill tool | Simultaneous matches |
 | --- | ---: | ---: | ---: |
-| Instrucciones de fábrica | 30 | 0 | 0 |
-| Prompt de reemplazo | 0 | 30 | 0 |
+| Factory instructions | 30 | 0 | 0 |
+| Replacement prompt | 0 | 30 | 0 |
 
-El experimento confirmó que la ubicación del catálogo cambia con el prompt. Las capturas de perfiles diferentes de VS Code no permiten atribuir duplicación a una solicitud de fábrica. El caso upstream quedó cerrado con ese alcance.
+The experiment confirmed that catalog location changes with the prompt. Screenshots from different VS Code profiles cannot attribute duplication to a factory request. The upstream case was closed at that scope.
 
-## Llamadas de herramienta y pruebas
+## Tool calls and tests
 
-El incidente de edición fue una llamada con tabulaciones literales en una cadena JSON. Copilot registró cero llamadas en ese turno. Workbench reúne instrucciones explícitas de edición, la prueba del parser nativo y el hook opcional de redirección a las herramientas de archivo.
+The editing incident was a call containing literal tabs inside a JSON string. Copilot recorded zero calls during that turn. Workbench combines explicit editing instructions, the native parser test, and the optional hook that redirects writes to file tools.
 
-Para comprobar un cambio en una tarea real, fijá el modelo, la cuantización, el contexto, el presupuesto de salida y el checkout. Verificá en la traza que Copilot registró `edit` o `create`, compará el archivo obtenido y corré las pruebas. Durante una sesión supervisada, acordá el bloque que implementa el agente y reservá la revisión y las correcciones para quien lo dirige.
+To verify a change on a real task, fix the model, quantization, context, output budget, and checkout. Confirm in the trace that Copilot recorded `edit` or `create`, compare the resulting file, and run the tests. During a supervised session, agree on the block the agent will implement and reserve review and corrections for the person directing it.

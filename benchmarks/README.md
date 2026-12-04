@@ -1,69 +1,68 @@
-# Benchmarks de Inkling 2 Mini
+# Inkling 2 Mini benchmarks
 
-Mediciones del 25 y 26 de noviembre de 2026 en Windows 11 con una Radeon RX 9070 XT de 16 GB. La carga fue una sesión real de análisis de datos de un dispositivo wearable. Los CSV llevan solo contadores y tiempos. Cada perfil registra sus propias solicitudes y su estado de caché.
+Measurements from November 25 and 26, 2026 on Windows 11 with a 16 GB Radeon RX 9070 XT. The workload was a real data-analysis session for a wearable device. The CSV files contain only counters and timings. Each profile records its own requests and cache state.
 
-| Perfil | Requests | Entrada tok/s | Salida tok/s | TTFT mediana (s) |
+| Profile | Requests | Input tok/s | Output tok/s | Median TTFT (s) |
 | --- | ---: | ---: | ---: | ---: |
-| llama.cpp, historial existente | 26 | 165,4 | 18,4 | 6,289 |
-| llama.cpp, corrida fría | 3 | 56,2 | 34,1 | 61,338 |
-| RDNA4, KV f16, sin draft | 41 | 4.042,3 | 88,7 | 0,749 |
-| RDNA4, q4rot con DSpark | 69 | 4.080,0 | 146,1 | 0,415 |
-| RDNA4, DSpark con reserva de VRAM, replay | 3 | 1.359,6 | 94,6 | 27,880 |
-| RDNA4, q4rot sin draft, perfil instalado | 2 | 4.635,6 | 113,4 | 2,387 |
+| llama.cpp, existing history | 26 | 165.4 | 18.4 | 6.289 |
+| llama.cpp, cold run | 3 | 56.2 | 34.1 | 61.338 |
+| RDNA4, f16 KV, no draft | 41 | 4,042.3 | 88.7 | 0.749 |
+| RDNA4, q4rot with DSpark | 69 | 4,080.0 | 146.1 | 0.415 |
+| RDNA4, DSpark with VRAM reserve, replay | 3 | 1,359.6 | 94.6 | 27.880 |
+| RDNA4, q4rot without draft, installed profile | 2 | 4,635.6 | 113.4 | 2.387 |
 
-Calculá la tabla con `python scripts/summarize-benchmark.py`. Entrada y salida son la suma de tokens de su fase dividida por la suma de tiempos de esa fase. TTFT es la mediana por solicitud. Las corridas combinan motores, cuantizaciones, distintos estados de caché y longitudes de conversación. Sirven para comparar los perfiles que se probaron en la práctica y orientar qué variable medir de forma aislada.
+Generate the table with `python scripts/summarize-benchmark.py`. Input and output throughput are the sum of tokens in that phase divided by the sum of phase times. TTFT is the per-request median. Runs combine different engines, quantizations, cache states, and conversation lengths. They are useful for comparing profiles actually tested and for deciding which variable to measure in isolation.
 
-## Contexto largo
+## Long context
 
-[context-sweep.csv](context-sweep.csv) guarda el tamaño realmente tokenizado, la parte cacheada, prefill y generación. En la prueba de carga, el punto de **253.970 tokens de entrada** generó **74,6 tok/s**. Al subir a **319.567** y **384.970**, la salida cayó a **29,3** y **16,5 tok/s**, respectivamente. El tamaño útil se decidió junto con la reserva de salida. El perfil 256K de Copilot anuncia **237.568 de prompt** y **24.576 de salida**. Las pruebas largas de carga no establecen una cobertura de recuperación para cualquier texto.
+[context-sweep.csv](context-sweep.csv) records the actual tokenized size, cached portion, prefill, and generation. In the load test, the **253,970-input-token** point produced **74.6 tok/s**. At **319,567** and **384,970**, output fell to **29.3** and **16.5 tok/s**, respectively. The useful size was chosen together with the output reserve. Copilot's 256K profile advertises **237,568 prompt tokens** and **24,576 output tokens**. Long load tests do not establish recall coverage for arbitrary text.
 
-En el control de recuperación, la corrida a **253.972 tokens** recuperó las tres claves sembradas y cerró a **20,1 tok/s**. La calibración y el barrido de carga usaron solicitudes distintas. Compará sus modalidades por separado al retomar las pruebas.
+In the recall check, the **253,972-token** run recovered all three seeded keys and finished at **20.1 tok/s**. Calibration and the load sweep used different requests. Compare their modalities separately when resuming tests.
 
-## Repetir una comparación
+## Reproducing a comparison
 
-### Kernel IQ4 de verificación
+### IQ4 verification kernel
 
-Con seis tokens y cuatro juegos de pesos rotativos (251 MB en total), el kernel `r87-iq4` dio entre **1,031× y 1,064×** el rendimiento de `r87` en la RX 9070 XT. Cada factor es la mediana de 15 pares de mediciones, alternando qué versión corre primero. Las salidas coincidieron bit por bit. Los casos con pesos reutilizados se informan por separado. [Primera corrida](iq4-backport-9070xt.json) · [Repetición](iq4-backport-repeat-9070xt.json)
+With six tokens and four rotating weight sets (251 MB total), the `r87-iq4` kernel delivered **1.031× to 1.064×** the performance of `r87` on the RX 9070 XT. Each factor is the median of 15 measurement pairs, alternating which version runs first. Outputs matched bit for bit. Cases with reused weights are reported separately. [First run](iq4-backport-9070xt.json) · [Repeat](iq4-backport-repeat-9070xt.json)
 
-Para repetir con las dos copias verificadas del módulo:
+To repeat with the two verified module copies:
 
 ```powershell
-python benchmarks/iq4_verify_bench.py RUTA_MODULO_R87 RUTA_MODULO_R87_IQ4 --out work/iq4-run.json
+python benchmarks/iq4_verify_bench.py PATH_TO_R87_MODULE PATH_TO_R87_IQ4_MODULE --out work/iq4-run.json
 ```
 
-La exploración inicial comparó R87 con el módulo de la revisión completa `43abb7f3d59d1c2db78e8042734f32c8197fb822`, con un único juego de pesos. El JSON conserva los hashes y tiempos de ese ensayo anterior. Los tok/s de las pruebas de conversación de esa revisión figuran con el perfil `main-ds-lean`. [Primer ensayo](iq4-verify-9070xt.json) · [Pruebas del backend completo](decode-9070xt.csv)
+The initial exploration compared R87 with the full-revision module `43abb7f3d59d1c2db78e8042734f32c8197fb822`, using a single weight set. The JSON preserves that earlier run's hashes and timings. Conversation-test tok/s for that revision use the `main-ds-lean` profile. [First run](iq4-verify-9070xt.json) · [Full-backend tests](decode-9070xt.csv)
 
-### Generación con DSpark en la RX 9070 XT
+### DSpark generation on the RX 9070 XT
 
-El 30 de noviembre se repitió un turno real de herramientas y se pidió escribir una función Go a partir de ese historial. La prueba de escritura sostenida limita cada muestra a 3.072 tokens. La prueba de implementación deja terminar la respuesta. Los tokens de salida que cuenta el servidor incluyen razonamiento, texto y argumentos de herramientas. El tiempo total incluye la espera inicial. [Mediciones por solicitud](decode-9070xt.csv)
+On November 30, a real tool turn was replayed and the model was asked to write a Go function from that history. The sustained-writing test caps each sample at 3,072 tokens. The implementation test lets the response finish. Output tokens counted by the server include reasoning, text, and tool arguments. Total time includes the initial wait. [Per-request measurements](decode-9070xt.csv)
 
-Los perfiles usan el mismo IQ3_XXS-fast, contexto físico de 262.144, lote de 512 y KV global q4rot. `r87` es el motor instalado sin borrador. `r87-ds` agrega DSpark con cinco propuestas por paso. Los perfiles con `lean` también desactivan la copia auxiliar Q8 de 326 MiB. `main` corresponde a la revisión `43abb7f`. Las llamadas de herramienta de calibración usan temperatura cero y semilla 42. La escritura de código y la reproducción de los turnos históricos usan temperatura uno.
+The profiles use the same IQ3_XXS-fast model, 262,144 physical context, batch 512, and global q4rot KV. `r87` is the installed engine without the draft. `r87-ds` adds DSpark with five proposals per step. Profiles with `lean` also disable the 326 MiB auxiliary Q8 copy. `main` refers to revision `43abb7f`. Calibration tool calls use temperature zero and seed 42. Code writing and historical turn replays use temperature one.
 
-La fila `edge` usa 235.591 tokens de entrada. La corrida `long-run1` llega desde un contexto de 200K ya restaurado. En `candidates` el motor debe cargar casi los 235K. La columna `output_tok_s` mide solo generación y permite comparar esas filas. Para comparar el tiempo hasta el primer token hay que considerar cuántos tokens se recuperaron de caché.
+The `edge` row uses 235,591 input tokens. The `long-run1` run starts from an already restored 200K context. In `candidates` the engine must load almost all 235K. The `output_tok_s` column measures generation only and supports comparison across those rows. Comparing time to first token requires accounting for how many tokens came from cache.
 
-Con el motor R87, generar 3.072 tokens sobre 22.725 de entrada pasó de 27,76 a 23,56 segundos con DSpark y la copia Q8 desactivada. A 235.591 tokens, la llamada de herramienta pasó de 71,6 a 128,6 tok/s. El perfil con la copia Q8 activa cayó a 37,5 tok/s en ese punto y a 34,1 tok/s en el siguiente pedido corto. Con la copia desactivada, una prueba adicional alcanzó 96,2 tok/s a 260.172 tokens. Esa entrada supera el presupuesto de entrada del cliente y prueba el espacio que una respuesta puede llegar a ocupar dentro del motor.
+With the R87 engine, generating 3,072 tokens over 22,725 input tokens went from 27.76 to 23.56 seconds with DSpark and the Q8 copy disabled. At 235,591 tokens, the tool call went from 71.6 to 128.6 tok/s. The profile with the Q8 copy active fell to 37.5 tok/s at that point and 34.1 tok/s on the next short request. With the copy disabled, an additional test reached 96.2 tok/s at 260,172 tokens. That input exceeds the client's input budget and tests the space a response can occupy inside the engine.
 
-La revisión `43abb7f` con los mismos ajustes dio 133,1 tok/s en la escritura de 3.072 tokens y 132,2 tok/s en la herramienta a 235.591 tokens. Seis turnos históricos, incluido el que anteriormente terminó con HIP 719, completaron en ambas revisiones. Los argumentos de herramienta y la extensión de las respuestas pueden cambiar con el muestreo.
+Revision `43abb7f` with the same settings produced 133.1 tok/s in the 3,072-token writing test and 132.2 tok/s in the tool call at 235,591 tokens. Six historical turns, including the one that previously ended with HIP 719, completed on both revisions. Tool arguments and response length can change with sampling.
 
-### Cambio de agente
+### Agent switching
 
-El 30 de noviembre se reprodujeron dos turnos consecutivos reales por el relay de OpenCode, con un pedido de otro agente entre ellos. Para la prueba larga se amplió el primer resultado de herramienta con cuatro copias de resultados capturados. El turno principal llegó a 200.240 tokens y su continuación a 200.737. Cada perfil arrancó con la caché vacía, usó los mismos pesos IQ3_XXS, contexto de 262.144, temperatura cero y semilla 42. La repetición solicitó lotes de 1.024 y el motor los ajustó a 512. La corrida SATA usó un límite de salida de 512. Las corridas NVMe y la referencia usaron 24.576. Los argumentos generados para las herramientas pueden variar entre una precarga fría y una restauración. [Mediciones por turno](context-switch.csv)
+On November 30, two consecutive real turns were replayed through the OpenCode relay, with a request from another agent between them. For the long test, the first tool result was expanded with four copies of captured results. The main turn reached 200,240 tokens and its continuation reached 200,737. Each profile started with an empty cache, used the same IQ3_XXS weights, 262,144 context, temperature zero, and seed 42. The repeat requested batches of 1,024 and the engine adjusted them to 512. The SATA run used a 512-token output limit. The NVMe and reference runs used 24,576. Generated tool arguments can differ between a cold prefill and a restored cache. [Per-turn measurements](context-switch.csv)
 
-1. Usá una copia desechable del mismo checkout y prepará la misma entrada de trabajo en ambos motores.
-2. Reiniciá o limpiá la caché para las mediciones frías. Conservá un prefijo idéntico para las mediciones calientes y anotá los tokens cacheados.
-3. Registrá prompt total, prompt evaluado, tiempo de prefill, tokens y tiempo de salida, TTFT y tiempo total por request. Documentá el GGUF, el backend, la capacidad física, el presupuesto del cliente y DSpark.
-4. Para el límite largo, incrementá la entrada con el presupuesto de salida fijo. Agregá claves de recuperación con posición conocida para validar algo más que la aceptación del prompt.
+1. Use a disposable copy of the same checkout and prepare the same workload on both engines.
+2. Restart or clear the cache for cold measurements. Keep an identical prefix for warm measurements and record cached tokens.
+3. Record total prompt, evaluated prompt, prefill time, output tokens and time, TTFT, and total time per request. Document the GGUF, backend, physical capacity, client budget, and DSpark setting.
+4. For the long limit, increase input with a fixed output budget. Add recall keys at known positions to validate more than prompt acceptance.
 
+## OpenCode on the RX 9070 XT, December 1, 2026
 
-## OpenCode en la RX 9070 XT, 1 de diciembre de 2026
+Requests from a real Copilot configuration session were reconstructed with OpenCode 2.4.3, its tools, and the results it had saved. The reconstruction produced one token less per input. The model generated real tool calls; the test client validated the arguments without applying them to the machine again. The run kept 262,144 context tokens, 24,576 output tokens, and `xhigh` effort. The seeds of the two historical incidents are unknown.
 
-Se reconstruyeron las solicitudes de una sesión real de configuración de Copilot usando OpenCode 2.4.3, sus herramientas y los resultados que había guardado. La reconstrucción dio un token menos por entrada. El modelo generó llamadas de herramienta reales; el cliente de prueba validó los argumentos sin aplicarlos otra vez al equipo. Se conservaron 262.144 tokens de contexto, 24.576 de salida y esfuerzo `xhigh`. Las semillas de los dos incidentes históricos son desconocidas.
-
-| Motor y perfil | Solicitudes completadas | Resultado |
+| Engine and profile | Completed requests | Result |
 | --- | ---: | --- |
-| `main@43abb7f` con DSpark | 4/5 | HIP 719 a 41.333 tokens, Windows 141 y 117 |
-| Mismo motor con DSpark, H17 y zsync desactivados | 10/11 | HIP 719 a 45.994 tokens |
-| Mismo motor con generación directa en GPU y H17 desactivado | 22/22 | Secuencia completa y siete repeticiones tras reiniciar |
-| Widget con ese perfil y el host integrado | 15/15 | 10.204 tokens de salida a 109,6 tok/s y 21 llamadas de herramienta válidas. Entrada fría a 4.564 tok/s |
+| `main@43abb7f` with DSpark | 4/5 | HIP 719 at 41,333 tokens, Windows 141 and 117 |
+| Same engine with DSpark, H17, and zsync disabled | 10/11 | HIP 719 at 45,994 tokens |
+| Same engine with direct GPU generation and H17 disabled | 22/22 | Full sequence and seven restarts |
+| Widget with that profile and the integrated host | 15/15 | 10,204 output tokens at 109.6 tok/s and 21 valid tool calls. Cold input at 4,564 tok/s |
 
-El perfil estable prescinde del borrador DSpark. La comparación muestra una forma de evitar el cuelgue en esta carga. El error asíncrono de HIP conserva abierta la identificación del kernel o del defecto del driver que lo origina. Las velocidades de salida se calcularon dividiendo los tokens por el tiempo de generación acumulado. El CSV contiene los contadores por turno. [Mediciones](opencode-9070xt-watchdog.csv)
+The stable profile omits the DSpark draft. The comparison shows one way to avoid the hang on this workload. The asynchronous HIP error leaves open which kernel or driver defect originates it. Output throughput was calculated by dividing tokens by accumulated generation time. The CSV contains per-turn counters. [Measurements](opencode-9070xt-watchdog.csv)

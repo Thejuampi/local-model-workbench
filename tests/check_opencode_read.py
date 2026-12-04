@@ -11,8 +11,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE = ROOT / "scripts/start-inkling.ps1"
-PROMPT = ("Usá la herramienta de lectura para abrir scripts/start-inkling.ps1 en este repositorio. "
-          "¿Qué números le pasa a ie-serve en --chunk y --top-k? Respondé en una línea como 'chunk=N top-k=N'.")
+PROMPT = ("Use the read tool to open scripts/start-inkling.ps1 in this repository. "
+          "What values are passed to ie-serve for --chunk and --top-k? Reply on one line as 'chunk=N top-k=N'.")
 
 
 def archive(cli, session_id):

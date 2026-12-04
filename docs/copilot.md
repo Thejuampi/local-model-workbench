@@ -1,30 +1,30 @@
-# Copilot CLI y VS Code
+# Copilot CLI and VS Code
 
-## Proxy compacto
+## Compact proxy
 
-[compact-tool-proxy.py](../scripts/compact-tool-proxy.py) reenvía `/v1/chat/completions` al motor local. Acorta las descripciones de herramientas conocidas. Cuando Copilot anuncia el revisor integrado `code-review`, orienta a Inkling hacia ese agente si no hay un skill de revisión y completa el argumento obligatorio `name` si falta en la llamada. Los cuatro identificadores de contexto se traducen a `inkling-2-mini` en el cable. El proxy acepta peticiones de loopback con `X-Inkling-Key` o `Authorization: Bearer` y registra tamaños, tiempos y contadores.
+[compact-tool-proxy.py](../scripts/compact-tool-proxy.py) forwards `/v1/chat/completions` to the local engine. It shortens the descriptions of known tools. When Copilot advertises the built-in `code-review` reviewer, the proxy routes Inkling to that agent if no review skill is available and fills the required `name` argument when it is missing from the call. The four context identifiers are translated to `inkling-2-mini` on the wire. The proxy accepts loopback requests with `X-Inkling-Key` or `Authorization: Bearer` and records sizes, timings, and counters.
 
-Generá una clave local una vez con `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Agregá el objeto de [vscode-chatLanguageModels.example.json](../config/vscode-chatLanguageModels.example.json) al array de `%APPDATA%\Code\User\chatLanguageModels.json`. Usá la misma clave en `apiKey` y en `X-Inkling-Key`. El proxy lee esa entrada, también cuando el cliente es Copilot CLI. Mantené los archivos con claves dentro de tu perfil de usuario.
+Generate a local key once with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Add the object from [vscode-chatLanguageModels.example.json](../config/vscode-chatLanguageModels.example.json) to the array in `%APPDATA%\Code\User\chatLanguageModels.json`. Use the same key for `apiKey` and `X-Inkling-Key`. The proxy reads that entry, including when the client is Copilot CLI. Keep files containing keys inside your user profile.
 
-## TUI de Copilot CLI
+## Copilot CLI TUI
 
-Agregá el proveedor y su modelo de [copilot-providers.example.json](../config/copilot-providers.example.json) a `%USERPROFILE%\.copilot\providers.json`. Si el archivo ya contiene entradas, incorporá las nuevas en los arrays `providers` y `models`. Usá la misma clave local del proxy.
+Add the provider and model from [copilot-providers.example.json](../config/copilot-providers.example.json) to `%USERPROFILE%\.copilot\providers.json`. If the file already contains entries, merge the new ones into the `providers` and `models` arrays. Use the same local proxy key.
 
-Reabrí `copilot` y usá `/model` para elegir **Inkling 2 Mini**. Las flechas izquierda y derecha ajustan el esfuerzo de razonamiento. Para cambiar el presupuesto con una sola entrada, resaltá Inkling, presioná `Ctrl+X`, luego `M` y elegí **Edit model settings**. Ingresá el total y el prompt de la tabla. Guardá con `Enter`, volvé con `Esc` y seleccioná Inkling otra vez. Este camino se verificó en CLI 1.0.116 con el perfil 128K y una solicitud al motor local. El atajo `Tab` del selector depende de las variantes de contexto que anuncia el catálogo del CLI. [Selector de modelos](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/choose-a-model), [Referencia de providers.json](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson)
+Reopen `copilot` and use `/model` to select **Inkling 2 Mini**. The left and right arrow keys adjust reasoning effort. To change the budget from a single entry, highlight Inkling, press `Ctrl+X`, then `M`, and choose **Edit model settings**. Enter the total and prompt values from the table. Save with `Enter`, go back with `Esc`, and select Inkling again. This path was verified with CLI 1.0.116 using the 128K profile and a request to the local engine. The selector's `Tab` shortcut depends on the context variants advertised by the CLI catalog. [Model selector](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/choose-a-model), [providers.json reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson)
 
-| Perfil | Contexto total | Prompt | Salida |
+| Profile | Total context | Prompt | Output |
 | --- | ---: | ---: | ---: |
 | 74K | 73728 | 49152 | 24576 |
 | 128K | 131072 | 106496 | 24576 |
 | 200K | 204800 | 180224 | 24576 |
 | 256K | 262144 | 237568 | 24576 |
 
-## VS Code e Inkling Fast
+## VS Code and Inkling Fast
 
-La plantilla de VS Code registra los cuatro tamaños como perfiles del mismo backend. El ajuste de instrucciones usa [inkling-compact-prompt.yaml](../config/inkling-compact-prompt.yaml) y los overrides en [vscode-settings.example.json](../config/vscode-settings.example.json). Copiá el YAML a tu directorio `Code\User` y reemplazá la ruta de ejemplo en las entradas `promptOverrideFile` antes de integrarlas en `settings.json`. Estos overrides corresponden al Agent Host de Copilot probado en la máquina.
+The VS Code template registers the four sizes as profiles of the same backend. The instruction override uses [inkling-compact-prompt.yaml](../config/inkling-compact-prompt.yaml) and the overrides in [vscode-settings.example.json](../config/vscode-settings.example.json). Copy the YAML to your `Code\User` directory and replace the example path in the `promptOverrideFile` entries before merging them into `settings.json`. These overrides target the Copilot Agent Host tested on this machine.
 
-Copiá [inkling-fast.agent.md](../config/inkling-fast.agent.md) a `%USERPROFILE%\.copilot\agents\`. El agente declara los identificadores con prefijo `customendpoint/` de VS Code y el identificador `provider/id` de CLI. Así `/agent inkling-fast` puede resolver su modelo local con la política `required`. Si renombrás el grupo, actualizá el proveedor, los identificadores del agente, el proxy y el hook.
+Copy [inkling-fast.agent.md](../config/inkling-fast.agent.md) to `%USERPROFILE%\.copilot\agents\`. The agent declares both the VS Code identifiers with the `customendpoint/` prefix and the CLI `provider/id` identifier. This lets `/agent inkling-fast` resolve its local model with the `required` policy. If you rename the group, update the provider, the agent identifiers, the proxy, and the hook.
 
-## Ediciones nativas
+## Native edits
 
-Como opción, copiá [inkling-native-edits.example.json](../config/inkling-native-edits.example.json) a `%USERPROFILE%\.copilot\hooks\inkling-native-edits.json` y actualizá la ruta del script. El hook confirma el modelo de la sesión y detecta mediante el AST de PowerShell algunas escrituras directas, como `Set-Content` y `[System.IO.File]::WriteAllText`. La respuesta del hook le indica al agente que use `edit` o `create` y cómo recuperar un match fallido. El flujo verificado fue escritura directa rechazada, reintento con `edit` y verificación por terminal. Las lecturas y los comandos normales de pruebas y formato pasan por la terminal. [Hooks de Copilot](https://docs.github.com/en/copilot/reference/hooks-reference)
+Optionally, copy [inkling-native-edits.example.json](../config/inkling-native-edits.example.json) to `%USERPROFILE%\.copilot\hooks\inkling-native-edits.json` and update the script path. The hook confirms the session's model and uses the PowerShell AST to detect some direct writes, such as `Set-Content` and `[System.IO.File]::WriteAllText`. The hook's response tells the agent to use `edit` or `create` and how to recover from a failed match. The verified flow was a rejected direct write, a retry with `edit`, and terminal verification. Reads and ordinary test and formatting commands continue through the terminal. [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference)
